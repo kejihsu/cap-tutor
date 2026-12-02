@@ -15,6 +15,7 @@ type SubjectKey,
 } from "./questions";
 import { MATH_MOCK_MAP, MATH_MOCK_QUESTIONS } from "./bank-math-mock";
 import { MATH_SOLUTIONS } from "./bank-math-solutions";
+import { T09_SOLUTIONS } from "./bank-t09-solutions";
 
 // Full worked solutions (bank-math-solutions.ts): math questions serve
 // numbered derivation steps + an 易錯提醒 tip in place of the old short
@@ -25,7 +26,7 @@ const solutionField = z
   .nullable();
 
 function mathSolution(key: string): { steps: string[]; tip: string } | null {
-  const sol = MATH_SOLUTIONS[key];
+  const sol = MATH_SOLUTIONS[key] ?? T09_SOLUTIONS[key];
   return sol ? { steps: [...sol.steps], tip: sol.tip } : null;
 }
 
@@ -825,7 +826,7 @@ export const Actions = {
         correctIndex,
         explanation: q.explanation,
         annotations: q.annotations ?? [],
-        solution: q.subject === "math" ? mathSolution(q.key) : null,
+        solution: mathSolution(q.key),
       };
     },
   }),
@@ -1607,7 +1608,7 @@ export const Actions = {
           isCorrect,
           explanation: q ? q.explanation : mq!.explanation,
           annotations: q?.annotations ?? [],
-          solution: subject === "math" ? mathSolution(ans.questionKey) : null,
+          solution: mathSolution(ans.questionKey),
         });
       }
       // Denominator is the whole paper (stored at start), not just the

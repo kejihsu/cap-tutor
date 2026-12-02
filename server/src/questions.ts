@@ -7,6 +7,7 @@ import { CAP_QUESTIONS } from "./bank-cap";
 import { CAP_ANNOTATIONS } from "./bank-annotations";
 import { LISTENING_BANK_40 } from "./bank-listening";
 import { WEB_QUESTIONS } from "./bank-web";
+import { T09_QUESTIONS } from "./bank-t09";
 
 export type SubjectKey = "math" | "chinese" | "english" | "science" | "social";
 
@@ -872,6 +873,8 @@ for (const [first, last] of CLOZE_UNMARKED_GROUPS) {
     });
   }
 }
+
+QUESTIONS.push(...T09_QUESTIONS);
 
 // ── Load-time bank guard (sixth task, 2026-11-28) ─────────────────────────
 // The parent-reported display bugs all traced back to contaminated bank
