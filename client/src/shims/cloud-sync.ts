@@ -223,42 +223,26 @@ async function handleUserSignedIn(user: User) {
         );
       }
     } else {
-      let cloudAttempts = 0;
+      // Cloud already has data: ALWAYS treat cloud as the source of truth on
+      // sign-in so a second browser/device with older local records never
+      // silently overwrites cloud data. (Explicit overwrite remains available
+      // via "立即上傳本機到雲端" in ParentView.)
       const cloudMap: Record<string, string> = {};
       for (const d of snap.docs) {
         const raw = d.data()?.rawJson;
         if (typeof raw === "string") {
           cloudMap[d.id] = raw;
-          if (d.id === "attempts") {
-            try {
-              const p = JSON.parse(raw);
-              cloudAttempts = Array.isArray(p?.rows) ? p.rows.length : 0;
-            } catch {
-              // ignore
-            }
-          }
         }
       }
-
-      if (localCount > cloudAttempts) {
-        // Local device has newer/more practice than cloud: push local up
-        await Promise.all(
-          Object.entries(locals).map(([name, raw]) =>
-            uploadTable(user.uid, name, raw),
-          ),
-        );
-      } else {
-        // Cloud has equal or more data: apply cloud to local
-        suppressLocalUpload = true;
-        try {
-          for (const [name, raw] of Object.entries(cloudMap)) {
-            localStorage.setItem(STORAGE_PREFIX + name, raw);
-          }
-        } finally {
-          suppressLocalUpload = false;
+      suppressLocalUpload = true;
+      try {
+        for (const [name, raw] of Object.entries(cloudMap)) {
+          localStorage.setItem(STORAGE_PREFIX + name, raw);
         }
-        onRemoteDataChanged?.();
+      } finally {
+        suppressLocalUpload = false;
       }
+      onRemoteDataChanged?.();
     }
 
     // Listen for live updates from other devices
