@@ -32,15 +32,19 @@ function mathSolution(key: string): { steps: string[]; tip: string } | null {
 
 // ── Taipei date helpers ────────────────────────────────────────────────────
 
-function taipeiToday(): { dateKey: string; weekday: number } {
+function taipeiDateKeyOf(d: Date): string {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "Asia/Taipei",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
-  }).formatToParts(new Date());
+  }).formatToParts(d);
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  const dateKey = `${get("year")}-${get("month")}-${get("day")}`;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+
+function taipeiToday(): { dateKey: string; weekday: number } {
+  const dateKey = taipeiDateKeyOf(new Date());
   const weekday = new Date(`${dateKey}T00:00:00Z`).getUTCDay();
   return { dateKey, weekday };
 }
@@ -200,9 +204,13 @@ function estimateGrade115(subject: string, correct: number, total: number): { gr
   if (!table) return null;
   const scaled = Math.round((correct / total) * table.total);
   const grade = bandFor(table.bands, scaled);
+  const bandIdx = table.bands.findIndex(([g]) => g === grade);
+  const nextBand = bandIdx > 0 ? table.bands[bandIdx - 1] : null;
+  const needHere = nextBand ? Math.max(1, Math.ceil((nextBand[1] / table.total) * total) - correct) : 0;
+  const gapNote = nextBand ? `；再多對約 ${needHere} 題可達 ${nextBand[0]}` : "（已達最高等級區間！）";
   const detail = subject === "english"
-    ? `閱讀答對 ${correct}/${total} 題，換算成 115 年閱讀 ${table.total} 題約 ${scaled} 題（用「免聽力」對照表推估；正式英語等級是閱讀 80%＋聽力 20% 加權）`
-    : `答對 ${correct}/${total} 題，換算成 115 年 ${table.total} 題約 ${scaled} 題`;
+    ? `閱讀答對 ${correct}/${total} 題，換算成 115 年閱讀 ${table.total} 題約 ${scaled} 題${gapNote}（用「免聽力」對照表推估；正式英語等級是閱讀 80%＋聽力 20% 加權）`
+    : `答對 ${correct}/${total} 題，換算成 115 年 ${table.total} 題約 ${scaled} 題${gapNote}`;
   return { grade, detail };
 }
 
@@ -1786,11 +1794,14 @@ export const Actions = {
         .from(schema.attempts)
         .orderBy(schema.attempts.id);
       const sessionById = new Map(completed.map((s) => [s.id, s]));
-      // Attempts belonging to real study sessions carry a valid session id;
-      // mock-exam attempts reuse the exam id, so date them via their session
-      // when possible and otherwise leave them out of the daily chart.
+      // Date each attempt by its own Taipei createdAt timestamp (falling back
+      // to session dateKey) so interrupted/in-progress sessions and mock-exam
+      // attempts are all counted consistently with the 5-subject totals.
       const datedAttempts = allAttempts
-        .map((a) => ({ a, date: sessionById.get(a.sessionId)?.dateKey }))
+        .map((a) => ({
+          a,
+          date: a.createdAt ? taipeiDateKeyOf(new Date(a.createdAt)) : sessionById.get(a.sessionId)?.dateKey,
+        }))
         .filter((x): x is { a: (typeof allAttempts)[number]; date: string } => x.date != null);
 
       const totalQuestions = allAttempts.length;

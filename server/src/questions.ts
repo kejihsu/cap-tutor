@@ -734,11 +734,43 @@ for (const q of CAP_QUESTIONS) {
 const DOUBLE_UNDERLINE_QUARANTINE: Record<string, string> = {
   "cap-106-社會-24": "題幹指向引文中的雙底線處，但題庫未保留標記位置；需查官方 106 年社會試卷才能還原標記，查證前隔離",
 };
+// ── Additional CAP defects (2026-12-13, duplicate/truncated options & missing game board) ──
+const EXTRA_CAP_QUARANTINE: Record<string, string> = {
+  "cap-104-英語閱讀-26": "原題遊戲棋盤與方向圖示遺失，四個選項只剩殘缺箭頭符號，學生無從判斷",
+  "cap-104-英語閱讀-27": "與 cap-104-英語閱讀-26 共用缺圖的遊戲規則題組，圖示遺失無法作答",
+  "cap-104-英語閱讀-30": "選項文字截斷且重複（B/C 皆為 Girls）",
+  "cap-107-英語閱讀-23": "選項文字截斷且重複（B/C/D 皆為 They）",
+  "cap-107-英語閱讀-29": "選項文字截斷且重複（B/D 皆為 Shaking）",
+  "cap-109-英語閱讀-33": "選項文字截斷且重複（B/C 皆為 They）",
+  "cap-109-英語閱讀-34": "選項文字截斷且重複（B/C/D 皆為 The）",
+  "cap-112-英語閱讀-41": "選項文字截斷且重複（A/B 皆為 The，選 A 會被判錯）",
+  "cap-114-英語閱讀-33": "選項文字截斷且重複（B/C 皆為 Builders）",
+  "cap-115-英語閱讀-32": "選項文字截斷且重複（A/B 皆為 People、C/D 皆為 Glass）",
+};
+const PUA_GLYPH_MAP: Record<string, string> = {
+  "\uf081": "①",
+  "\uf082": "②",
+  "\uf083": "③",
+  "\uf084": "④",
+  "\uf0b2": "•",
+};
+const PUA_GLYPH_RE = /[\uf081\uf082\uf083\uf084\uf0b2]/g;
+const cleanPua = (t: string) => t.replace(PUA_GLYPH_RE, (ch) => PUA_GLYPH_MAP[ch] ?? ch);
+
 for (const q of CAP_QUESTIONS) {
+  q.stem = cleanPua(q.stem);
+  if (q.passage) q.passage = cleanPua(q.passage);
+  q.options = q.options.map(cleanPua);
+  q.explanation = cleanPua(q.explanation);
   const reason = DOUBLE_UNDERLINE_QUARANTINE[q.key];
   if (reason && !q.quarantined) {
     q.quarantined = true;
     q.quarantine_reason = `雙底線標記遺失（2026-11-29 家長截圖回報後全庫掃描）：${reason}`;
+  }
+  const extraReason = EXTRA_CAP_QUARANTINE[q.key];
+  if (extraReason && !q.quarantined) {
+    q.quarantined = true;
+    q.quarantine_reason = `題庫瑕疵隔離（2026-12-13 全庫掃描）：${extraReason}`;
   }
 }
 
@@ -795,10 +827,66 @@ const ANSWER_INDEX_CORRECTIONS: Record<string, number> = {
   "web-chi-464": 0, // 六義 = 風、雅、頌、賦、比、興 (was keyed B 六經）
   "web-nat-090": 0, // 針尖壓力大於圖釘帽 (was keyed B 壓力相等）
   "web-chi-434": 0, // 正確寫法「川流不息」(was keyed C 川流不熄）
+  // 2026-12-13 full-bank & 5-subject semantic audit corrections:
+  "web-chi-435": 1, // 按部就班 (was keyed C 投機取巧)
+  "web-chi-445": 1, // 一句溫暖的話影響深遠 (was keyed A)
+  "web-chi-449": 1, // 記取教訓才能成功 (was keyed A)
+  "web-chi-450": 2, // 面對挫折不放棄，勇敢再站起來 (was keyed B)
+  "web-chi-454": 0, // 刻舟求劍比喻墨守成規 (was keyed D)
+  "web-chi-563": 0, // 色彩對比的美感 (was keyed C)
+  "web-chi-569": 1, // 豪邁不減、想為國效力的壯志 (was keyed D)
+  "web-chi-571": 2, // 劉備 (was keyed A 曹操)
+  "web-chi-573": 0, // 醞釀／蘊藏皆讀「運」(was keyed C)
+  "web-chi-574": 3, // 雄辯「辯」(was keyed B 辮)
+  "web-chi-577": 0, // 再接再厲 (was keyed C 迫不急待)
+  "web-chi-579": 2, // 人情的溫暖 (was keyed A)
+  "web-chi-580": 0, // 小鎮共同的記憶 (was keyed C)
+  "web-chi-581": 0, // 懷念與珍惜 (was keyed C)
+  "web-chi-582": 1, // 胸有成竹 (was keyed D 不知所措)
+  "web-chi-583": 3, // 冷靜 (was keyed B 冷漠)
+  "web-chi-585": 1, // 必須 (was keyed D 必定)
+  "web-chi-591": 3, // 指鹿為馬：趙高 (was keyed B 項羽)
+  "web-chi-592": 1, // 聞雞起舞：祖逖 (was keyed D 諸葛亮)
+  "web-chi-596": 2, // 四書不包括《尚書》(was keyed A《孟子》)
+  "web-chi-597": 2, // 清明 (was keyed A 大暑)
+  "web-chi-598": 2, // 倒敘 (was keyed A 補敘)
+  "web-en-511": 2, // cooked (was keyed D cook)
+  "web-en-512": 0, // after school (was keyed D before)
+  "web-en-514": 3, // looking forward to (was keyed A look)
+  "web-en-515": 2, // will be (was keyed D is)
+  "web-en-517": 2, // coming (was keyed D come)
+  "web-en-518": 2, // so that (was keyed B because)
+  "web-en-519": 1, // with (was keyed A of)
+  "web-en-524": 0, // stopped talking (was keyed D talk)
+  "web-en-525": 3, // enough (was keyed C too)
+  "web-en-526": 0, // whose (was keyed C who)
+};
+const EXPLANATION_TEXT_CORRECTIONS: Record<string, string> = {
+  "web-chi-454": "「刻舟求劍」是船已經走了，卻在船舷刻記號找落水的劍，比喻不懂隨著情況變化而墨守成規。B、C、D都不是這個成語的意思。",
+  "web-en-166": "信中既有開心的事（同學友善、Emma 想來台灣），也有想家與聽不懂笑話的困難，D 最符合全文；A、B、C 都與信意相反。",
+  "web-en-190": "全文在提醒網購要小心，D 最能概括主旨；A、B、C 都偏離重點。",
+};
+const EXTRA_WEB_QUARANTINE: Record<string, string> = {
+  "web-chi-030": "題幹與解析「踱步／跺腳」及「間諜／間壁人家」皆有爭議",
+  "web-chi-265": "四個選項讀音皆相同（「慰藉」「藉口」皆讀 ㄐㄧㄝˋ），無正確選項",
+  "web-chi-351": "D「省視」亦讀第三聲（ㄒㄧㄥˇ），與 B 皆符合題意",
+  "web-chi-513": "題解誤用錯字「興高彩烈」（正解應為「采」）",
+  "web-en-031": "選項 C 漏掉 of（只寫 a lot），解析卻稱要用 a lot of",
+  "web-en-447": "題幹結尾為 now（現在式），選項卻無單數現在式 is",
+  "web-math-037": "50 為 2 的倍數已被抽走，正確機率應為 3/17 而非 4/17",
+  "web-math-434": "聯立方程正解為 a=4, d=2，選項中無 4",
+  "web-nat-023": "並聯電阻反而使燈泡分壓下降、電流變小，無正確選項",
 };
 for (const q of WEB_QUESTIONS) {
   const corrected = ANSWER_INDEX_CORRECTIONS[q.key];
   if (corrected != null) q.answerIndex = corrected;
+  const fixedExp = EXPLANATION_TEXT_CORRECTIONS[q.key];
+  if (fixedExp != null) q.explanation = fixedExp;
+  const webQuarantineReason = EXTRA_WEB_QUARANTINE[q.key];
+  if (webQuarantineReason && !q.quarantined) {
+    q.quarantined = true;
+    q.quarantine_reason = `題庫語意巡檢隔離（2026-12-13）：${webQuarantineReason}`;
+  }
 }
 
 // Cloze target blanks for the 25 unmarked questions (see the
@@ -1113,6 +1201,27 @@ for (const q of QUESTIONS) {
       throw new Error(
         `題庫驗證失敗：${q.key} 的解析自述答案為 ${stated}，但題庫答案指向 ${"ABCD"[q.answerIndex] ?? q.answerIndex}（答案與題目不符），請修正答案或將此題隔離。`,
       );
+    }
+    // No duplicate options in servable 4-choice questions
+    if (q.options.length === 4 && new Set(q.options).size !== q.options.length) {
+      throw new Error(
+        `題庫驗證失敗：${q.key} 存在重複選項（${JSON.stringify(q.options)}），請修復或將此題隔離。`,
+      );
+    }
+    // Check explicit 3-letter distractor list ("A、C、D 都...") on non-negative stems
+    const isNegStem = /錯誤|不正確|並非|何者為非|不包括|不包含|不是|不屬於|不適合|不恰當|最不可能|沒有|哪一個錯|何者有誤|哪項錯/.test(q.stem);
+    if (!isNegStem) {
+      const ansLetter = "ABCD"[q.answerIndex];
+      const threeDistractors = q.explanation.match(/([A-D])\s*[、,，與和及]\s*([A-D])\s*[、,，與和及]\s*([A-D])\s*(?:都|皆|均)/);
+      if (threeDistractors) {
+        const letters = [threeDistractors[1], threeDistractors[2], threeDistractors[3]];
+        const after = q.explanation.slice(threeDistractors.index ?? 0, (threeDistractors.index ?? 0) + 35);
+        if (ansLetter && new Set(letters).size === 3 && letters.includes(ansLetter) && !/都正確|皆正確|均正確|都是對/.test(after)) {
+          throw new Error(
+            `題庫驗證失敗：${q.key} 的解析將 ${ansLetter} 列為錯誤選項群組（${threeDistractors[0]}），與 answerIndex=${q.answerIndex} 矛盾。`,
+          );
+        }
+      }
     }
   }
   // (2026-11-29) Double-underline presence — the parent's「沒有雙

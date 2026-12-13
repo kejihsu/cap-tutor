@@ -565,6 +565,10 @@ export function App() {
           setSummary(null);
           setView("home");
         }}
+        onMistakes={() => {
+          setSummary(null);
+          setView("mistakes");
+        }}
         onContinue={lastStartArgs ? () => {
           setSummary(null);
           startMut.mutate({ subject: lastStartArgs.subject, mode: lastStartArgs.mode === "diagnostic" ? "practice" : lastStartArgs.mode, plannedMinutes: lastStartArgs.minutes, subjectInfo: lastStartArgs.info });
@@ -1290,8 +1294,9 @@ function LessonPlayer(props: {
 
 // ── Summary ────────────────────────────────────────────────────────────────
 
-function SummaryScreen(props: { summary: Summary; onHome: () => void; onContinue?: () => void; continuing?: boolean }) {
+function SummaryScreen(props: { summary: Summary; onHome: () => void; onMistakes?: () => void; onContinue?: () => void; continuing?: boolean }) {
   const s = props.summary;
+  const isReview = s.mode === "review";
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
@@ -1336,15 +1341,27 @@ function SummaryScreen(props: { summary: Summary; onHome: () => void; onContinue
             </div>
           </div>
           <p className="mt-4 text-sm text-[var(--dim)]">
-            這堂課 {Math.max(1, Math.round(s.elapsedSeconds / 60))} 分鐘內共做了 {s.totalQuestions} 題（不限題數，時間到才下課）。
+            {isReview
+              ? `這輪錯題重練共複習了 ${s.totalQuestions} 題，用時 ${Math.max(1, Math.round(s.elapsedSeconds / 60))} 分鐘。`
+              : `這堂課 ${Math.max(1, Math.round(s.elapsedSeconds / 60))} 分鐘內共做了 ${s.totalQuestions} 題（不限題數，時間到才下課）。`}
             {s.accuracy >= 80
               ? "正確率和速度都很好，保持這個節奏。"
               : s.accuracy >= 50
                 ? "錯的題都進錯題本了，明天重練就會更熟；速度再慢慢拉上來。"
                 : "今天的題比較難沒關係，先把解析看懂，錯題明天再戰，速度之後再練。"}
           </p>
+          {isReview && props.onMistakes && (
+            <button
+              type="button"
+              aria-label="回到錯題本"
+              onClick={props.onMistakes}
+              className="mt-6 w-full rounded-2xl bg-[#1e2a3a] py-4 text-lg font-black text-white"
+            >
+              回錯題本
+            </button>
+          )}
           {props.onContinue && (
-            <button type="button" aria-label="再上同樣長度的一堂" disabled={props.continuing} onClick={props.onContinue} className="mt-6 w-full rounded-2xl bg-[#1e2a3a] py-4 text-lg font-black text-white disabled:opacity-50">
+            <button type="button" aria-label="再上同樣長度的一堂" disabled={props.continuing} onClick={props.onContinue} className={`${isReview && props.onMistakes ? "mt-3" : "mt-6"} w-full rounded-2xl bg-[#1e2a3a] py-4 text-lg font-black text-white disabled:opacity-50`}>
               {props.continuing ? "準備中…" : `再上一堂（${s.plannedMinutes} 分鐘・不限題數）`}
             </button>
           )}
@@ -1519,6 +1536,12 @@ function MockPlayer(props: { session: MockSession; setSession: (s: MockSession) 
   const isUrgent = remaining <= 300;
   const chosen = session.answers[q.key];
   const currentAnswered = isAnswered(q);
+  const openSubmitConfirm = () => {
+    setConfirmSubmit(true);
+    setTimeout(() => {
+      document.getElementById("mock-confirm-submit")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 50);
+  };
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--text)]">
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
@@ -1526,6 +1549,7 @@ function MockPlayer(props: { session: MockSession; setSession: (s: MockSession) 
         <div className="flex items-center gap-2">
           <span className="rounded-full bg-[#1e2a3a] px-3 py-1 text-sm font-bold text-white">{session.title}</span>
           <span className={`tnum ml-auto flex items-center gap-1 rounded-full px-3 py-1.5 font-black ${isUrgent ? "bg-[var(--bad)] text-white" : "bg-[var(--surface)] border border-[var(--border)]"}`}><Timer size={16} /> {fmtClock(remaining)} {isUrgent && "快沒時間了"}</span>
+          <button type="button" aria-label="提前交卷" onClick={openSubmitConfirm} className="rounded-full bg-[var(--accent)] px-3 py-1.5 text-sm font-black text-[#1e2a3a]">交卷</button>
         </div>
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-alt)]" role="progressbar" aria-label="模擬考進度" aria-valuenow={Math.round((answeredCount / session.questions.length) * 100)} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-full bg-[#1e2a3a]" style={{ width: `${(answeredCount / session.questions.length) * 100}%` }} />
@@ -1584,11 +1608,11 @@ function MockPlayer(props: { session: MockSession; setSession: (s: MockSession) 
           {session.index < session.questions.length - 1 ? (
             <button type="button" aria-label="下一題" onClick={() => setSession({ ...session, index: session.index + 1 })} className="flex-1 rounded-xl bg-[#1e2a3a] py-3.5 font-bold text-white">下一題</button>
           ) : (
-            <button type="button" aria-label="準備交卷" onClick={() => setConfirmSubmit(true)} className="flex-1 rounded-xl bg-[var(--accent)] py-3.5 font-black text-[#1e2a3a]">準備交卷</button>
+            <button type="button" aria-label="準備交卷" onClick={openSubmitConfirm} className="flex-1 rounded-xl bg-[var(--accent)] py-3.5 font-black text-[#1e2a3a]">準備交卷</button>
           )}
         </div>
         {confirmSubmit && (
-          <div className="mt-4 rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-5" role="alertdialog" aria-label="確認交卷">
+          <div id="mock-confirm-submit" className="mt-4 rounded-2xl border-2 border-[var(--accent)] bg-[var(--surface)] p-5" role="alertdialog" aria-label="確認交卷">
             <p className="font-black">確定要交卷嗎？</p>
             <p className="mt-1 text-sm text-[var(--dim)]">已答 {answeredCount} / {session.questions.length} 題{answeredCount < session.questions.length ? `，還有 ${session.questions.length - answeredCount} 題沒答，沒答算錯喔。` : "，全部都有作答。"}交卷後才能看到分數和解析。</p>
             <div className="mt-3 flex gap-2">
@@ -2808,6 +2832,76 @@ function ParentView(props: { examDate: string; onOpenOutcomes: () => void }) {
           </button>
         </div>
         {examMsg && <p className="mt-2 text-sm text-[var(--dim)]">{examMsg}</p>}
+      </section>
+
+      {/* Backup & restore learning data */}
+      <section
+        aria-label="備份與還原學習紀錄"
+        className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
+      >
+        <h2 className="font-black">備份與還原學習紀錄</h2>
+        <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+          所有刷題與錯題紀錄都存在這台裝置的瀏覽器裡。換電腦／平板或清快取前，可以先匯出備份檔保存；需要時再匯入還原。
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            aria-label="匯出學習紀錄備份"
+            onClick={() => {
+              const prefix = "cap_tutor_v26_db_";
+              const tables: Record<string, string> = {};
+              for (let i = 0; i < localStorage.length; i++) {
+                const k = localStorage.key(i);
+                if (k && k.startsWith(prefix)) {
+                  const v = localStorage.getItem(k);
+                  if (v != null) tables[k] = v;
+                }
+              }
+              const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), tables }, null, 2)], { type: "application/json" });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = `cap-tutor-backup-${new Date().toISOString().slice(0, 10)}.json`;
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="rounded-xl bg-[#1e2a3a] px-4 py-2.5 text-sm font-bold text-white"
+          >
+            匯出備份（JSON）
+          </button>
+          <label className="cursor-pointer rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] px-4 py-2.5 text-sm font-bold">
+            匯入還原
+            <input
+              type="file"
+              accept="application/json,.json"
+              aria-label="匯入學習紀錄備份"
+              className="sr-only"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  try {
+                    const parsed = JSON.parse(String(reader.result ?? ""));
+                    const tables = parsed?.tables;
+                    if (!tables || typeof tables !== "object") throw new Error("格式不符");
+                    const prefix = "cap_tutor_v26_db_";
+                    const entries = Object.entries(tables).filter(([k]) => k.startsWith(prefix));
+                    if (entries.length === 0) throw new Error("找不到學習紀錄資料");
+                    for (const [k, v] of entries) {
+                      if (typeof v === "string") localStorage.setItem(k, v);
+                    }
+                    window.location.reload();
+                  } catch {
+                    setResetMsg("匯入失敗：請確認選擇的是本網站匯出的 JSON 備份檔。");
+                  }
+                };
+                reader.readAsText(file);
+                e.target.value = "";
+              }}
+            />
+          </label>
+        </div>
       </section>
 
       {/* Reset all learning data — danger zone, two-step confirm */}
