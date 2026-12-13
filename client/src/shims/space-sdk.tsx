@@ -1,5 +1,6 @@
 import { QueryClient } from "@tanstack/react-query";
 import { z } from "zod";
+import { setOnRemoteDataChanged } from "./cloud-sync";
 import { localDb } from "./drizzle-orm";
 
 export { z };
@@ -24,6 +25,10 @@ export const spaceQueryClient = new QueryClient({
       retry: 1,
     },
   },
+});
+
+setOnRemoteDataChanged(() => {
+  void spaceQueryClient.invalidateQueries();
 });
 
 export function SafeAreaTopScrim() {

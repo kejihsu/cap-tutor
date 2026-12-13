@@ -1,3 +1,5 @@
+import { notifyTableWritten } from "./cloud-sync";
+
 type ColDef = {
   _col: string;
   _dbName: string;
@@ -137,7 +139,9 @@ function readTable(table: any): TableStore {
 
 function writeTable(table: any, store: TableStore) {
   const key = STORAGE_PREFIX + table._tableName;
-  window.localStorage.setItem(key, JSON.stringify(store));
+  const raw = JSON.stringify(store);
+  window.localStorage.setItem(key, raw);
+  notifyTableWritten(table._tableName, raw);
 }
 
 function projectRow(row: Record<string, any>, projection?: Record<string, { _col: string }>) {

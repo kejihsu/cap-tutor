@@ -13,6 +13,7 @@ CalendarDays,
 Check,
 ChevronRight,
 Clock,
+Cloud,
 Flag,
 Flame,
 Headphones,
@@ -28,6 +29,14 @@ Trophy,
 Volume2,
 X
 } from "lucide-react";
+import {
+  pullAllCloudToLocal,
+  pushAllLocalToCloud,
+  signInWithGoogleCloud,
+  signOutCloud,
+  subscribeCloudSync,
+  type CloudSyncState,
+} from "./shims/cloud-sync";
 import { api, type ApiResponse } from "./api";
 import listen1Url from "./assets/audio/listen-1.mp3";
 import listen2Url from "./assets/audio/listen-2.mp3";
@@ -664,6 +673,85 @@ export function App() {
 
 // ── Student home ───────────────────────────────────────────────────────────
 
+function useCloudSync(): CloudSyncState {
+  const [state, setState] = useState<CloudSyncState>({
+    user: null,
+    status: "loading",
+    lastSyncedAt: null,
+    error: null,
+  });
+  useEffect(() => {
+    return subscribeCloudSync(setState);
+  }, []);
+  return state;
+}
+
+function CloudSyncCard() {
+  const cloud = useCloudSync();
+  const [busy, setBusy] = useState(false);
+  return (
+    <section
+      aria-label="雲端同步設定"
+      className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
+    >
+      <div className="flex items-center gap-2">
+        <Cloud size={20} className={cloud.user ? "text-[var(--good)]" : "text-[var(--dim)]"} />
+        <h2 className="font-black">雲端同步（跨裝置即時連線）</h2>
+      </div>
+      {cloud.user ? (
+        <>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+            已登入 <strong className="text-[var(--text)]">{cloud.user.email}</strong>，狀態：
+            <strong className={cloud.status === "error" ? "text-[var(--bad)]" : "text-[var(--good)]"}>
+              {cloud.status === "syncing" ? "同步中…" : cloud.status === "error" ? "同步異常" : "已同步"}
+            </strong>
+            {cloud.lastSyncedAt ? `（${cloud.lastSyncedAt}）` : ""}。手機與電腦登入同一個 Google 帳號就會自動同步。
+          </p>
+          {cloud.error && <p className="mt-1 text-xs text-[var(--bad)]">{cloud.error}</p>}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => { setBusy(true); await pushAllLocalToCloud(); setBusy(false); }}
+              className="rounded-xl bg-[#1e2a3a] px-4 py-2 text-sm font-bold text-white disabled:opacity-50"
+            >
+              立即上傳本機到雲端
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => { setBusy(true); await pullAllCloudToLocal(); setBusy(false); }}
+              className="rounded-xl border border-[var(--border)] bg-[var(--surface-alt)] px-4 py-2 text-sm font-bold disabled:opacity-50"
+            >
+              從雲端拉取最新進度
+            </button>
+            <button
+              type="button"
+              onClick={() => { void signOutCloud(); }}
+              className="rounded-xl border border-[var(--border)] px-4 py-2 text-sm text-[var(--dim)]"
+            >
+              登出
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--dim)]">
+            登入 Google 帳號後，刷題紀錄與錯題本會自動同步到雲端（Firebase），兒子用手機寫、爸媽出門用手機看「家長進度」都會是同一份最新數據。
+          </p>
+          <button
+            type="button"
+            onClick={() => { void signInWithGoogleCloud(); }}
+            className="mt-3 rounded-xl bg-[#1e2a3a] px-4 py-2.5 text-sm font-bold text-white"
+          >
+            登入 Google 開啟雲端同步
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+
 function StudentHome(props: {
   dashboard: Dashboard | undefined;
   loading: boolean;
@@ -688,6 +776,7 @@ function StudentHome(props: {
   const defaultMinutes = d?.mode === "light" ? 15 : d?.mode === "rest" ? 15 : 30;
   const chosenMinutes = minutes ?? defaultMinutes;
 
+  const cloud = useCloudSync();
   if (props.loading) {
     return <p className="py-16 text-center text-[var(--dim)]">教室準備中…</p>;
   }
@@ -701,6 +790,41 @@ function StudentHome(props: {
 
   return (
     <div className="pt-4">
+      {/* Cloud sync status bar */}
+      <section
+        aria-label="雲端同步狀態"
+        className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-sm"
+      >
+        <div className="flex items-center gap-2">
+          <Cloud size={17} className={cloud.user ? "text-[var(--good)]" : "text-[var(--dim)]"} />
+          {cloud.user ? (
+            <span>
+              <strong className="text-[var(--good)]">
+                {cloud.status === "syncing" ? "雲端同步中…" : cloud.status === "error" ? "雲端同步失敗" : "雲端已同步"}
+              </strong>
+              <span className="ml-1.5 text-xs text-[var(--dim)]">
+                {cloud.user.email}
+                {cloud.lastSyncedAt ? `・${cloud.lastSyncedAt}` : ""}
+              </span>
+            </span>
+          ) : (
+            <span className="text-[var(--dim)]">
+              目前僅存於本機，換手機／電腦不會自動同步
+            </span>
+          )}
+        </div>
+        {!cloud.user && cloud.status !== "loading" && (
+          <button
+            type="button"
+            aria-label="登入 Google 帳號開啟雲端同步"
+            onClick={() => { void signInWithGoogleCloud(); }}
+            className="rounded-xl bg-[#1e2a3a] px-3 py-1.5 text-xs font-bold text-white"
+          >
+            登入 Google 開啟雲端同步
+          </button>
+        )}
+      </section>
+
       {/* Countdown + streak */}
       <section aria-label="會考倒數" className="flex items-stretch gap-3">
         <div className="flex-1 rounded-2xl bg-[#1e2a3a] px-5 py-4 text-white">
@@ -2833,6 +2957,9 @@ function ParentView(props: { examDate: string; onOpenOutcomes: () => void }) {
         </div>
         {examMsg && <p className="mt-2 text-sm text-[var(--dim)]">{examMsg}</p>}
       </section>
+
+      {/* Cloud sync (Firebase) */}
+      <CloudSyncCard />
 
       {/* Backup & restore learning data */}
       <section
