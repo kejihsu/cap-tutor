@@ -87,15 +87,160 @@ function getLocalTables(): Record<string, string> {
   return out;
 }
 
-function countLocalAttempts(tables: Record<string, string>): number {
-  const raw = tables["attempts"];
-  if (!raw) return 0;
+type TableStore = {
+  nextId: number;
+  rows: Record<string, any>[];
+};
+
+function parseTableStore(raw: string | null | undefined): TableStore | null {
+  if (!raw) return null;
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed?.rows) ? parsed.rows.length : 0;
+    if (!parsed || !Array.isArray(parsed.rows)) return null;
+    return {
+      nextId: typeof parsed.nextId === "number" ? parsed.nextId : 1,
+      rows: parsed.rows,
+    };
   } catch {
-    return 0;
+    return null;
   }
+}
+
+function rowDedupeKey(tableName: string, r: Record<string, any>): string {
+  switch (tableName) {
+    case "attempts":
+      return `${r.createdAt ?? ""}|${r.questionKey ?? ""}|${r.sessionId ?? ""}|${r.isCorrect ?? ""}`;
+    case "study_sessions":
+      return `${r.createdAt ?? ""}|${r.subject ?? ""}|${r.mode ?? ""}|${r.dateKey ?? ""}`;
+    case "mistakes":
+      return String(r.questionKey ?? r.id ?? "");
+    case "settings":
+      return String(r.key ?? "");
+    case "daily_snapshots":
+      return String(r.dateKey ?? "");
+    case "mock_exams":
+      return `${r.createdAt ?? ""}|${r.title ?? ""}|${r.scope ?? ""}|${r.dateKey ?? ""}`;
+    case "mock_attempts":
+      return `${r.createdAt ?? ""}|${r.questionKey ?? ""}|${r.examId ?? ""}|${r.chosenIndex ?? ""}`;
+    case "english_writings":
+      return `${r.createdAt ?? ""}|${r.promptId ?? ""}|${r.wordCount ?? ""}`;
+    case "english_practice_logs":
+      return `${r.createdAt ?? ""}|${r.skill ?? ""}|${r.itemId ?? ""}|${r.score ?? ""}`;
+    default:
+      return JSON.stringify(r);
+  }
+}
+
+function pickBetterRow(
+  tableName: string,
+  cloudRow: Record<string, any>,
+  localRow: Record<string, any>,
+): Record<string, any> {
+  if (tableName === "study_sessions" || tableName === "mock_exams") {
+    const cScore = (cloudRow.completed ?? 0) * 1e6 + (cloudRow.totalQuestions ?? 0) * 1e3 + (cloudRow.elapsedSeconds ?? 0);
+    const lScore = (localRow.completed ?? 0) * 1e6 + (localRow.totalQuestions ?? 0) * 1e3 + (localRow.elapsedSeconds ?? 0);
+    return lScore > cScore ? localRow : cloudRow;
+  }
+  if (tableName === "mistakes") {
+    const cTime = new Date(cloudRow.masteredAt ?? cloudRow.lastWrongAt ?? 0).getTime() || 0;
+    const lTime = new Date(localRow.masteredAt ?? localRow.lastWrongAt ?? 0).getTime() || 0;
+    const base =
+      (localRow.wrongCount ?? 0) > (cloudRow.wrongCount ?? 0) ||
+      ((localRow.wrongCount ?? 0) === (cloudRow.wrongCount ?? 0) && lTime > cTime)
+        ? { ...localRow }
+        : { ...cloudRow };
+    if (base.reason === "untagged") {
+      if (localRow.reason && localRow.reason !== "untagged") base.reason = localRow.reason;
+      else if (cloudRow.reason && cloudRow.reason !== "untagged") base.reason = cloudRow.reason;
+    }
+    return base;
+  }
+  if (tableName === "daily_snapshots") {
+    return (localRow.streak ?? 0) > (cloudRow.streak ?? 0) ? localRow : cloudRow;
+  }
+  return cloudRow;
+}
+
+function mergeTableRaw(
+  tableName: string,
+  cloudRaw: string | undefined,
+  localRaw: string | undefined,
+): { mergedRaw: string; cloudNeedsUpdate: boolean; localNeedsUpdate: boolean } {
+  if (!cloudRaw && !localRaw) {
+    return { mergedRaw: "", cloudNeedsUpdate: false, localNeedsUpdate: false };
+  }
+  if (!cloudRaw && localRaw) {
+    return { mergedRaw: localRaw, cloudNeedsUpdate: true, localNeedsUpdate: false };
+  }
+  if (cloudRaw && !localRaw) {
+    return { mergedRaw: cloudRaw, cloudNeedsUpdate: false, localNeedsUpdate: true };
+  }
+  if (cloudRaw === localRaw) {
+    return { mergedRaw: cloudRaw!, cloudNeedsUpdate: false, localNeedsUpdate: false };
+  }
+
+  const cloud = parseTableStore(cloudRaw);
+  const local = parseTableStore(localRaw);
+  if (!cloud || !local) {
+    return { mergedRaw: cloudRaw!, cloudNeedsUpdate: false, localNeedsUpdate: true };
+  }
+  // If cloud has been explicitly cleared (e.g. resetAllData), respect empty cloud when local is empty too
+  if (cloud.rows.length === 0) {
+    if (local.rows.length === 0) {
+      return { mergedRaw: cloudRaw!, cloudNeedsUpdate: false, localNeedsUpdate: false };
+    }
+    return { mergedRaw: localRaw!, cloudNeedsUpdate: true, localNeedsUpdate: false };
+  }
+
+  const byKey = new Map<string, Record<string, any>>();
+  for (const r of cloud.rows) {
+    byKey.set(rowDedupeKey(tableName, r), r);
+  }
+  let addedOrImprovedFromLocal = false;
+  for (const r of local.rows) {
+    const k = rowDedupeKey(tableName, r);
+    const existing = byKey.get(k);
+    if (!existing) {
+      byKey.set(k, r);
+      addedOrImprovedFromLocal = true;
+    } else {
+      const winner = pickBetterRow(tableName, existing, r);
+      if (winner !== existing) {
+        byKey.set(k, winner);
+        addedOrImprovedFromLocal = true;
+      }
+    }
+  }
+
+  // Ensure unique numeric ids without breaking existing references
+  const hasId = [...byKey.values()].some((r) => typeof r.id === "number");
+  let nextId = Math.max(cloud.nextId, local.nextId, 1);
+  const mergedRows: Record<string, any>[] = [];
+  if (hasId) {
+    const usedIds = new Set<number>();
+    for (const r of byKey.values()) {
+      const row = { ...r };
+      if (typeof row.id === "number") {
+        if (usedIds.has(row.id)) {
+          while (usedIds.has(nextId)) nextId += 1;
+          row.id = nextId;
+          nextId += 1;
+        }
+        usedIds.add(row.id);
+        if (row.id >= nextId) nextId = row.id + 1;
+      }
+      mergedRows.push(row);
+    }
+  } else {
+    mergedRows.push(...byKey.values());
+  }
+
+  const mergedRaw = JSON.stringify({ nextId, rows: mergedRows });
+  return {
+    mergedRaw,
+    cloudNeedsUpdate: addedOrImprovedFromLocal && mergedRaw !== cloudRaw,
+    localNeedsUpdate: mergedRaw !== localRaw,
+  };
 }
 
 async function uploadTable(uid: string, tableName: string, rawJson: string) {
@@ -211,7 +356,6 @@ async function handleUserSignedIn(user: User) {
     const colRef = collection(db, "users", user.uid, "tables");
     const snap = await getDocs(colRef);
     const locals = getLocalTables();
-    const localCount = countLocalAttempts(locals);
 
     if (snap.empty) {
       // First time syncing to cloud: upload local records so nothing is lost
@@ -223,10 +367,8 @@ async function handleUserSignedIn(user: User) {
         );
       }
     } else {
-      // Cloud already has data: ALWAYS treat cloud as the source of truth on
-      // sign-in so a second browser/device with older local records never
-      // silently overwrites cloud data. (Explicit overwrite remains available
-      // via "立即上傳本機到雲端" in ParentView.)
+      // Merge cloud and local tables so records written offline or on another
+      // device before sign-in are never silently overwritten.
       const cloudMap: Record<string, string> = {};
       for (const d of snap.docs) {
         const raw = d.data()?.rawJson;
@@ -234,35 +376,78 @@ async function handleUserSignedIn(user: User) {
           cloudMap[d.id] = raw;
         }
       }
+      const allNames = new Set([...Object.keys(cloudMap), ...Object.keys(locals)]);
+      const uploads: Promise<void>[] = [];
+      let localChanged = false;
       suppressLocalUpload = true;
       try {
-        for (const [name, raw] of Object.entries(cloudMap)) {
-          localStorage.setItem(STORAGE_PREFIX + name, raw);
+        for (const name of allNames) {
+          const { mergedRaw, cloudNeedsUpdate, localNeedsUpdate } = mergeTableRaw(
+            name,
+            cloudMap[name],
+            locals[name],
+          );
+          if (localNeedsUpdate) {
+            localStorage.setItem(STORAGE_PREFIX + name, mergedRaw);
+            localChanged = true;
+          }
+          if (cloudNeedsUpdate) {
+            uploads.push(uploadTable(user.uid, name, mergedRaw));
+          }
         }
       } finally {
         suppressLocalUpload = false;
       }
-      onRemoteDataChanged?.();
+      if (uploads.length > 0) {
+        await Promise.all(uploads);
+      }
+      if (localChanged) {
+        onRemoteDataChanged?.();
+      }
     }
 
     // Listen for live updates from other devices
     unsubSnapshot = onSnapshot(colRef, (snapshot) => {
       if (snapshot.metadata.hasPendingWrites) return;
       let changed = false;
+      const pushBack: Array<[string, string]> = [];
       suppressLocalUpload = true;
       try {
         for (const change of snapshot.docChanges()) {
           if (change.type === "added" || change.type === "modified") {
+            const tableName = change.doc.id;
             const raw = change.doc.data()?.rawJson;
-            const key = STORAGE_PREFIX + change.doc.id;
-            if (typeof raw === "string" && localStorage.getItem(key) !== raw) {
+            if (typeof raw !== "string") continue;
+            const key = STORAGE_PREFIX + tableName;
+            const localRaw = localStorage.getItem(key) ?? undefined;
+            if (localRaw === raw) continue;
+
+            const cloudParsed = parseTableStore(raw);
+            if (change.type === "modified" && cloudParsed && cloudParsed.rows.length === 0) {
               localStorage.setItem(key, raw);
               changed = true;
+              continue;
+            }
+
+            const { mergedRaw, cloudNeedsUpdate, localNeedsUpdate } = mergeTableRaw(
+              tableName,
+              raw,
+              localRaw,
+            );
+            if (localNeedsUpdate) {
+              localStorage.setItem(key, mergedRaw);
+              changed = true;
+            }
+            if (cloudNeedsUpdate) {
+              pushBack.push([tableName, mergedRaw]);
             }
           }
         }
       } finally {
         suppressLocalUpload = false;
+      }
+      for (const [tableName, mergedRaw] of pushBack) {
+        notifyTableWritten(tableName, mergedRaw);
       }
       if (changed) {
         onRemoteDataChanged?.();
