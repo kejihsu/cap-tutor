@@ -1611,37 +1611,37 @@ function SummaryScreen(props: { summary: Summary; onHome: () => void; onMistakes
           <h1 className="mt-3 text-2xl font-black">
             {s.subjectName}・{MODE_NAME[s.mode] ?? s.mode}完成！
           </h1>
-          <div className="mt-6 grid grid-cols-3 gap-3">
-            <div className="rounded-xl bg-[var(--surface-alt)] p-3">
-              <p className="tnum text-[26px] font-black">
+          <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3">
+              <p className="tnum whitespace-nowrap text-xl font-black sm:text-[26px]">
                 {s.correctCount}
-                <span className="text-lg text-[var(--dim)]">/{s.totalQuestions}</span>
+                <span className="text-sm text-[var(--dim)] sm:text-lg">/{s.totalQuestions}</span>
               </p>
               <p className="mt-0.5 text-xs text-[var(--dim)]">答對題數</p>
             </div>
-            <div className="rounded-xl bg-[var(--surface-alt)] p-3">
-              <p className="tnum text-[26px] font-black">{s.accuracy}%</p>
+            <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3">
+              <p className="tnum whitespace-nowrap text-xl font-black sm:text-[26px]">{s.accuracy}%</p>
               <p className="mt-0.5 text-xs text-[var(--dim)]">正確率</p>
             </div>
-            <div className="rounded-xl bg-[var(--surface-alt)] p-3">
-              <p className="tnum flex items-center justify-center gap-1 text-[26px] font-black">
-                <Flame size={22} className="text-[var(--accent)]" />
+            <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3">
+              <p className="tnum flex items-center justify-center gap-1 whitespace-nowrap text-xl font-black sm:text-[26px]">
+                <Flame size={20} className="shrink-0 text-[var(--accent)]" />
                 {s.streak}
               </p>
               <p className="mt-0.5 text-xs text-[var(--dim)]">連續上課天</p>
             </div>
           </div>
-          <div className="mt-3 grid grid-cols-3 gap-3" aria-label="本堂課 KPI">
-            <div className="rounded-xl bg-[var(--surface-alt)] p-3">
-              <p className="tnum text-[22px] font-black">{s.avgSecondsPerQuestion}<span className="text-sm text-[var(--dim)]"> 秒</span></p>
+          <div className="mt-2.5 grid grid-cols-3 gap-2 sm:mt-3 sm:gap-3" aria-label="本堂課 KPI">
+            <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3">
+              <p className="tnum whitespace-nowrap text-lg font-black sm:text-[22px]">{s.avgSecondsPerQuestion}<span className="text-xs text-[var(--dim)] sm:text-sm"> 秒</span></p>
               <p className="mt-0.5 text-xs text-[var(--dim)]">平均每題用時</p>
             </div>
-            <div className="rounded-xl bg-[var(--surface-alt)] p-3">
-              <p className="tnum text-[22px] font-black">{s.questionsPer10Min}<span className="text-sm text-[var(--dim)]"> 題</span></p>
+            <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3">
+              <p className="tnum whitespace-nowrap text-lg font-black sm:text-[22px]">{s.questionsPer10Min}<span className="text-xs text-[var(--dim)] sm:text-sm"> 題</span></p>
               <p className="mt-0.5 text-xs text-[var(--dim)]">每 10 分鐘題數</p>
             </div>
-            <div className="rounded-xl bg-[var(--surface-alt)] p-3">
-              <p className="tnum text-[22px] font-black">{Math.max(1, Math.round(s.elapsedSeconds / 60))}<span className="text-sm text-[var(--dim)]">/{s.plannedMinutes} 分</span></p>
+            <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3">
+              <p className="tnum whitespace-nowrap text-lg font-black sm:text-[22px]">{Math.max(1, Math.round(s.elapsedSeconds / 60))}<span className="text-xs text-[var(--dim)] sm:text-sm">/{s.plannedMinutes} 分</span></p>
               <p className="mt-0.5 text-xs text-[var(--dim)]">實際 / 計畫時間</p>
             </div>
           </div>
@@ -1962,10 +1962,10 @@ function MockResultScreen(props: { result: MockResultData; onHome: () => void; o
       <main className="mx-auto w-full max-w-3xl px-4 pb-10 pt-6">
         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6">
           <p className="flex items-center gap-2 font-black"><Trophy size={22} className="text-[var(--accent)]" /> 模擬考交卷完成</p>
-          <div className="mt-5 grid grid-cols-3 gap-3 text-center">
-            <div className="rounded-xl bg-[var(--surface-alt)] p-3"><p className="tnum text-[26px] font-black">{r.correctCount}<span className="text-lg text-[var(--dim)]">/{r.totalQuestions}</span></p><p className="text-xs text-[var(--dim)]">答對題數</p></div>
-            <div className="rounded-xl bg-[var(--surface-alt)] p-3"><p className="tnum text-[26px] font-black">{r.accuracy}%</p><p className="text-xs text-[var(--dim)]">正確率</p></div>
-            <div className="rounded-xl bg-[var(--surface-alt)] p-3"><p className="tnum text-[26px] font-black">{Math.floor(r.elapsedSeconds / 60)}:{String(r.elapsedSeconds % 60).padStart(2, "0")}</p><p className="text-xs text-[var(--dim)]">用時 / 限時 {r.timeLimitMinutes} 分</p></div>
+          <div className="mt-5 grid grid-cols-3 gap-2 text-center sm:gap-3">
+            <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3"><p className="tnum whitespace-nowrap text-xl font-black sm:text-[26px]">{r.correctCount}<span className="text-sm text-[var(--dim)] sm:text-lg">/{r.totalQuestions}</span></p><p className="text-xs text-[var(--dim)]">答對題數</p></div>
+            <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3"><p className="tnum whitespace-nowrap text-xl font-black sm:text-[26px]">{r.accuracy}%</p><p className="text-xs text-[var(--dim)]">正確率</p></div>
+            <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3"><p className="tnum whitespace-nowrap text-xl font-black sm:text-[26px]">{Math.floor(r.elapsedSeconds / 60)}:{String(r.elapsedSeconds % 60).padStart(2, "0")}</p><p className="text-xs text-[var(--dim)]">用時 / 限時 {r.timeLimitMinutes} 分</p></div>
           </div>
           {r.gradeEstimates.length > 0 && (
             <div className="mt-4 rounded-xl bg-[var(--surface-alt)] p-4">
@@ -2400,10 +2400,10 @@ function EnglishLabView(props: { onBack: () => void }) {
 
 function DeltaChip({ delta, unit }: { delta: number; unit: string }) {
   if (delta === 0)
-    return <span className="tnum rounded-full bg-[var(--surface-alt)] px-2 py-0.5 text-xs font-bold text-[var(--dim)]">持平</span>;
+    return <span className="tnum inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[var(--surface-alt)] px-2 py-0.5 text-xs font-bold text-[var(--dim)]">持平</span>;
   const up = delta > 0;
   return (
-    <span className={`tnum rounded-full px-2 py-0.5 text-xs font-bold ${up ? "bg-[var(--good-soft)] text-[var(--good)]" : "bg-[var(--bad-soft)] text-[var(--bad)]"}`}>
+    <span className={`tnum inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-bold ${up ? "bg-[var(--good-soft)] text-[var(--good)]" : "bg-[var(--bad-soft)] text-[var(--bad)]"}`}>
       {up ? "▲" : "▼"} {Math.abs(delta)}{unit}
     </span>
   );
@@ -2460,30 +2460,30 @@ function OutcomesView(props: { onBack: () => void }) {
           </section>
 
           {/* Last 7 days chart */}
-          <section aria-label="近七天練習量" className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-            <div className="flex items-baseline justify-between">
+          <section aria-label="近七天練習量" className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
               <h2 className="font-black">近 7 天練習量</h2>
               <span className="text-xs text-[var(--dim)]">柱高 = 當天題數・下方是正確率與錯題回測</span>
             </div>
             {(() => {
               const max = Math.max(1, ...o.daily.map((d) => d.questions));
               return (
-                <div className="mt-4 flex items-end gap-2" role="img" aria-label={`近七天每天題數：${o.daily.map((d) => `${d.label} ${d.questions} 題`).join("、")}`}>
+                <div className="mt-4 grid grid-cols-7 items-start gap-1.5 sm:gap-2" role="img" aria-label={`近七天每天題數：${o.daily.map((d) => `${d.label} ${d.questions} 題`).join("、")}`}>
                   {o.daily.map((d) => (
-                    <div key={d.dateKey} className="flex flex-1 flex-col items-center gap-1">
-                      <span className="tnum text-xs font-black">{d.questions > 0 ? d.questions : ""}</span>
+                    <div key={d.dateKey} className="flex flex-col items-center gap-1">
+                      <span className="tnum h-4 text-[11px] font-black leading-4 sm:text-xs">{d.questions > 0 ? d.questions : ""}</span>
                       <div className="flex h-28 w-full items-end rounded-lg bg-[var(--surface-alt)]">
                         <div
                           className="w-full rounded-lg bg-[var(--accent)]"
                           style={{ height: `${d.questions > 0 ? Math.max(8, (d.questions / max) * 100) : 0}%` }}
                         />
                       </div>
-                      <span className="text-xs font-bold">{d.label}</span>
-                      <span className="tnum text-[11px] text-[var(--dim)]">{d.questions > 0 ? `${d.accuracy}%` : "休息"}</span>
+                      <span className="whitespace-nowrap text-xs font-bold">{d.label}</span>
+                      <span className="tnum whitespace-nowrap text-[11px] text-[var(--dim)]">{d.questions > 0 ? `${d.accuracy}%` : "休息"}</span>
                       {d.questions > 0 && (d.repeatWrong > 0 || d.repeatFixed > 0) && (
                         <div className="tnum flex flex-col items-center text-[10px] leading-tight">
-                          {d.repeatWrong > 0 && <span className="font-bold text-[var(--bad)]">再錯 {d.repeatWrong}</span>}
-                          {d.repeatFixed > 0 && <span className="font-bold text-[var(--good)]">救回 {d.repeatFixed}</span>}
+                          {d.repeatWrong > 0 && <span className="whitespace-nowrap font-bold text-[var(--bad)]">再錯 {d.repeatWrong}</span>}
+                          {d.repeatFixed > 0 && <span className="whitespace-nowrap font-bold text-[var(--good)]">救回 {d.repeatFixed}</span>}
                         </div>
                       )}
                     </div>
@@ -2491,18 +2491,18 @@ function OutcomesView(props: { onBack: () => void }) {
                 </div>
               );
             })()}
-            <div className="mt-4 grid grid-cols-3 gap-2 border-t border-[var(--border)] pt-3 text-sm">
-              <div>
+            <div className="mt-4 grid grid-cols-1 gap-2.5 border-t border-[var(--border)] pt-3 text-sm sm:grid-cols-3">
+              <div className="flex items-center justify-between gap-2 sm:block">
                 <p className="text-xs text-[var(--dim)]">本週題數 vs 上週</p>
-                <p className="tnum mt-0.5 flex items-center gap-1.5 font-black">{o.thisWeek.questions} 題 <DeltaChip delta={o.thisWeek.questions - o.lastWeek.questions} unit=" 題" /></p>
+                <p className="tnum flex shrink-0 items-center gap-1.5 whitespace-nowrap font-black sm:mt-0.5 sm:flex-wrap">{o.thisWeek.questions} 題 <DeltaChip delta={o.thisWeek.questions - o.lastWeek.questions} unit=" 題" /></p>
               </div>
-              <div>
+              <div className="flex items-center justify-between gap-2 sm:block">
                 <p className="text-xs text-[var(--dim)]">本週正確率 vs 上週</p>
-                <p className="tnum mt-0.5 flex items-center gap-1.5 font-black">{o.thisWeek.questions ? `${o.thisWeek.accuracy}%` : "—"} <DeltaChip delta={o.thisWeek.questions && o.lastWeek.questions ? o.thisWeek.accuracy - o.lastWeek.accuracy : 0} unit="%" /></p>
+                <p className="tnum flex shrink-0 items-center gap-1.5 whitespace-nowrap font-black sm:mt-0.5 sm:flex-wrap">{o.thisWeek.questions ? `${o.thisWeek.accuracy}%` : "—"} <DeltaChip delta={o.thisWeek.questions && o.lastWeek.questions ? o.thisWeek.accuracy - o.lastWeek.accuracy : 0} unit="%" /></p>
               </div>
-              <div>
+              <div className="flex items-center justify-between gap-2 sm:block">
                 <p className="text-xs text-[var(--dim)]">本週學習時間</p>
-                <p className="tnum mt-0.5 flex items-center gap-1.5 font-black">{o.thisWeek.minutes} 分 <DeltaChip delta={o.thisWeek.minutes - o.lastWeek.minutes} unit=" 分" /></p>
+                <p className="tnum flex shrink-0 items-center gap-1.5 whitespace-nowrap font-black sm:mt-0.5 sm:flex-wrap">{o.thisWeek.minutes} 分 <DeltaChip delta={o.thisWeek.minutes - o.lastWeek.minutes} unit=" 分" /></p>
               </div>
             </div>
           </section>
@@ -2511,7 +2511,7 @@ function OutcomesView(props: { onBack: () => void }) {
           <section aria-label="真實進步與專心度指標" className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
               <p className="text-xs font-bold text-[var(--dim)]">初見新題 vs 重刷舊題</p>
-              <div className="tnum mt-2 flex items-baseline gap-4">
+              <div className="tnum mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
                 <div>
                   <span className="text-2xl font-black">{o.repeatStats.firstTimeTotal ? `${o.repeatStats.firstTimeAccuracy}%` : "—"}</span>
                   <span className="ml-1 text-xs text-[var(--dim)]">新題（{o.repeatStats.firstTimeTotal} 題）</span>
@@ -2525,7 +2525,7 @@ function OutcomesView(props: { onBack: () => void }) {
 
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
               <p className="text-xs font-bold text-[var(--dim)]">錯題復仇率（曾錯題再寫）</p>
-              <div className="tnum mt-2 flex items-baseline gap-3">
+              <div className="tnum mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="text-2xl font-black">{o.repeatStats.revengeTotal ? `${o.repeatStats.revengeRate}%` : "—"}</span>
                 <span className="text-xs text-[var(--dim)]">
                   {o.repeatStats.revengeTotal
@@ -2538,7 +2538,7 @@ function OutcomesView(props: { onBack: () => void }) {
 
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
               <p className="text-xs font-bold text-[var(--dim)]">頑固魔王題（錯 2 次以上）</p>
-              <div className="tnum mt-2 flex items-baseline gap-3">
+              <div className="tnum mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <span className="text-2xl font-black">{o.repeatStats.stubbornRemaining} 題</span>
                 <span className="text-xs font-bold text-[var(--good)]">已攻克 {o.repeatStats.stubbornCleared} 題</span>
               </div>
@@ -2632,9 +2632,9 @@ function OutcomesView(props: { onBack: () => void }) {
               </p>
               <ul className="mt-3 space-y-2">
                 {o.chapters.slice(0, 5).map((c) => (
-                  <li key={`${c.subjectName}-${c.chapter}`} className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
+                  <li key={`${c.subjectName}-${c.chapter}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3">
                     <span className="font-bold">{c.subjectName}・{c.chapter}</span>
-                    <span className="tnum ml-auto rounded-full bg-[var(--bad-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--bad)]">
+                    <span className="tnum shrink-0 whitespace-nowrap rounded-full bg-[var(--bad-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--bad)]">
                       正確率 {c.accuracy}%（錯 {c.wrong}/{c.attempts} 題）
                     </span>
                   </li>
@@ -2682,7 +2682,7 @@ function OutcomesView(props: { onBack: () => void }) {
           <section aria-label="英文成效" className="mt-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
             <h3 className="font-black">英文成效</h3>
             <p className="mt-1 text-xs leading-relaxed text-[var(--dim)]">聽力在「英文聽力」練（48 段）；讀、寫併回教室英文科（同一套題庫）。口說已移出教室 — 由家長帶著用 Muse 或 Gemini 語音對談練習，不在這裡統計。</p>
-            <div className="mt-3 grid grid-cols-3 gap-2 text-sm">
+            <div className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-3">
               <div className="rounded-xl bg-[var(--surface-alt)] p-3"><p className="tnum text-xl font-black">{o.english.listeningDone} 次</p><p className="text-xs text-[var(--dim)]">聽力練習・正確率 {o.english.listeningDone ? `${o.english.listeningAccuracy}%` : "—"}</p></div>
               <div className="rounded-xl bg-[var(--surface-alt)] p-3"><p className="tnum text-xl font-black">{o.english.readingDone} 題</p><p className="text-xs text-[var(--dim)]">閱讀與文法答題（教室英文科）</p></div>
               <div className="rounded-xl bg-[var(--surface-alt)] p-3"><p className="tnum text-xl font-black">{o.english.writingCount} 篇</p><p className="text-xs text-[var(--dim)]">寫作・平均 {o.english.writingCount ? `${o.english.writingAvgScore}/5 分` : "—"}</p></div>
@@ -3156,12 +3156,12 @@ function ParentView(props: { examDate: string; onOpenOutcomes: () => void }) {
                 {r.weakChapters.map((w) => (
                   <li
                     key={`${w.subjectName}-${w.chapter}`}
-                    className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3"
                   >
                     <span className="font-bold">
                       {w.subjectName}・{w.chapter}
                     </span>
-                    <span className="tnum ml-auto text-sm text-[var(--bad)]">
+                    <span className="tnum shrink-0 whitespace-nowrap text-sm text-[var(--bad)]">
                       正確率 {w.accuracy}%（錯 {w.wrong}/{w.attempts} 題）
                     </span>
                   </li>
