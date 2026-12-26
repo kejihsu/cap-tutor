@@ -30,6 +30,23 @@ function mathSolution(key: string): { steps: string[]; tip: string } | null {
   return sol ? { steps: [...sol.steps], tip: sol.tip } : null;
 }
 
+/**
+ * Computes a 0..100 focus score from active elapsed time, window switches,
+ * away duration, and idle auto-pauses.
+ */
+function computeFocusScore(
+  elapsedSeconds: number,
+  blurCount: number,
+  blurSeconds: number,
+  idlePauseCount: number,
+): number {
+  const blurRatioPenalty = Math.round(
+    (blurSeconds / Math.max(60, elapsedSeconds + blurSeconds)) * 40,
+  );
+  const penalty = blurCount * 4 + blurRatioPenalty + idlePauseCount * 3;
+  return Math.max(0, Math.min(100, 100 - penalty));
+}
+
 // ── Taipei date helpers ────────────────────────────────────────────────────
 
 function taipeiDateKeyOf(d: Date): string {
@@ -747,6 +764,7 @@ export const Actions = {
       sessionId: z.number().int().positive(),
       questionKey: z.string().min(1).max(64),
       chosenIndex: z.number().int().min(0).max(3),
+      spentSeconds: z.number().int().min(0).max(3600).optional(),
     }),
     response: z.object({
       isCorrect: z.boolean(),
@@ -780,6 +798,7 @@ export const Actions = {
         subject: q.subject,
         chapter: q.chapter,
         isCorrect: isCorrect ? 1 : 0,
+        spentSeconds: args.spentSeconds ?? 0,
       });
       await db
         .update(schema.studySessions)
@@ -844,6 +863,9 @@ export const Actions = {
     request: z.object({
       sessionId: z.number().int().positive(),
       elapsedSeconds: z.number().int().min(0).max(7200),
+      blurCount: z.number().int().min(0).max(999).optional(),
+      blurSeconds: z.number().int().min(0).max(7200).optional(),
+      idlePauseCount: z.number().int().min(0).max(999).optional(),
     }),
     response: z.object({
       totalQuestions: z.number(),
@@ -853,15 +875,25 @@ export const Actions = {
       plannedMinutes: z.number(),
       avgSecondsPerQuestion: z.number(),
       questionsPer10Min: z.number(),
+      blurCount: z.number(),
+      blurSeconds: z.number(),
+      idlePauseCount: z.number(),
+      focusScore: z.number(),
     }),
     async handler(ctx, args) {
       const db = ctx.db<typeof schema>();
       const { dateKey } = taipeiToday();
+      const blurCount = args.blurCount ?? 0;
+      const blurSeconds = args.blurSeconds ?? 0;
+      const idlePauseCount = args.idlePauseCount ?? 0;
       await db
         .update(schema.studySessions)
         .set({
           completed: 1,
           elapsedSeconds: args.elapsedSeconds,
+          blurCount,
+          blurSeconds,
+          idlePauseCount,
           completedAt: new Date(),
         })
         .where(eq(schema.studySessions.id, args.sessionId));
@@ -885,6 +917,10 @@ export const Actions = {
         questionsPer10Min: args.elapsedSeconds > 0
           ? Math.round((total / (args.elapsedSeconds / 600)) * 10) / 10
           : 0,
+        blurCount,
+        blurSeconds,
+        idlePauseCount,
+        focusScore: computeFocusScore(args.elapsedSeconds, blurCount, blurSeconds, idlePauseCount),
       };
     },
   }),
@@ -1546,12 +1582,21 @@ export const Actions = {
     request: z.object({
       examId: z.number().int().positive(),
       elapsedSeconds: z.number().int().min(0).max(10800),
-      answers: z.array(z.object({ questionKey: z.string().min(1).max(64), chosenIndex: z.number().int().min(-1).max(3), fillText: z.string().max(64).optional() })),
+      blurCount: z.number().int().min(0).max(999).optional(),
+      blurSeconds: z.number().int().min(0).max(10800).optional(),
+      idlePauseCount: z.number().int().min(0).max(999).optional(),
+      answers: z.array(z.object({
+        questionKey: z.string().min(1).max(64),
+        chosenIndex: z.number().int().min(-1).max(3),
+        fillText: z.string().max(64).optional(),
+        spentSeconds: z.number().int().min(0).max(3600).optional(),
+      })),
     }),
     response: z.object({
       totalQuestions: z.number(), correctCount: z.number(), accuracy: z.number(),
       elapsedSeconds: z.number(), timeLimitMinutes: z.number(), avgSecondsPerQuestion: z.number(),
       paceVerdict: z.string(),
+      blurCount: z.number(), blurSeconds: z.number(), idlePauseCount: z.number(), focusScore: z.number(),
       gradeEstimates: z.array(z.object({ subject: z.string(), subjectName: z.string(), grade: z.string(), detail: z.string() })),
       gradeEstimateNote: z.string(),
       subjectBreakdown: z.array(z.object({ subject: z.string(), subjectName: z.string(), total: z.number(), correct: z.number(), accuracy: z.number() })),
@@ -1590,9 +1635,9 @@ export const Actions = {
         const cur = bySubject.get(subject) ?? { total: 0, correct: 0 };
         cur.total++; if (isCorrect) cur.correct++;
         bySubject.set(subject, cur);
-        await db.insert(schema.mockAttempts).values({ examId: args.examId, questionKey: ans.questionKey, subject, chapter, chosenIndex: isFill ? -1 : ans.chosenIndex, isCorrect: isCorrect ? 1 : 0 });
+        await db.insert(schema.mockAttempts).values({ examId: args.examId, questionKey: ans.questionKey, subject, chapter, chosenIndex: isFill ? -1 : ans.chosenIndex, isCorrect: isCorrect ? 1 : 0, spentSeconds: ans.spentSeconds ?? 0 });
         // Also count toward overall progress
-        await db.insert(schema.attempts).values({ sessionId: args.examId, questionKey: ans.questionKey, subject, chapter, isCorrect: isCorrect ? 1 : 0 });
+        await db.insert(schema.attempts).values({ sessionId: args.examId, questionKey: ans.questionKey, subject, chapter, isCorrect: isCorrect ? 1 : 0, spentSeconds: ans.spentSeconds ?? 0 });
         if (!isCorrect && answered) {
           const existing = await db.select().from(schema.mistakes).where(eq(schema.mistakes.questionKey, ans.questionKey));
           const prev = existing[0];
@@ -1624,7 +1669,10 @@ export const Actions = {
       // so submitting 3/15 can never show 100%.
       const total = Math.max(exam.totalQuestions, args.answers.length);
       const unansweredCount = total - review.filter((r) => r.kind === "fill" ? r.fillAnswer.trim() !== "" : r.chosenIndex !== -1).length;
-      await db.update(schema.mockExams).set({ completed: 1, correctCount: correct, totalQuestions: total, elapsedSeconds: args.elapsedSeconds, completedAt: new Date() }).where(eq(schema.mockExams.id, args.examId));
+      const blurCount = args.blurCount ?? 0;
+      const blurSeconds = args.blurSeconds ?? 0;
+      const idlePauseCount = args.idlePauseCount ?? 0;
+      await db.update(schema.mockExams).set({ completed: 1, correctCount: correct, totalQuestions: total, elapsedSeconds: args.elapsedSeconds, blurCount, blurSeconds, idlePauseCount, completedAt: new Date() }).where(eq(schema.mockExams.id, args.examId));
       const avg = total ? Math.round(args.elapsedSeconds / total) : 0;
       const limitSec = exam.timeLimitMinutes * 60;
       let paceVerdict = "";
@@ -1637,6 +1685,10 @@ export const Actions = {
       return {
         totalQuestions: total, correctCount: correct, accuracy: total ? Math.round((correct / total) * 100) : 0,
         elapsedSeconds: args.elapsedSeconds, timeLimitMinutes: exam.timeLimitMinutes, avgSecondsPerQuestion: avg, paceVerdict,
+        blurCount,
+        blurSeconds,
+        idlePauseCount,
+        focusScore: computeFocusScore(args.elapsedSeconds, blurCount, blurSeconds, idlePauseCount),
         gradeEstimates: [...bySubject.entries()].flatMap(([k, v]) => {
           const est = estimateGrade115(k, v.correct, v.total);
           return est ? [{ subject: k, subjectName: SUBJECTS.find((s) => s.key === k)?.name ?? k, grade: est.grade, detail: est.detail }] : [];
@@ -1758,7 +1810,42 @@ export const Actions = {
       avgQuestionsPerSession: z.number(),
       thisWeek: z.object({ questions: z.number(), accuracy: z.number(), minutes: z.number(), sessions: z.number() }),
       lastWeek: z.object({ questions: z.number(), accuracy: z.number(), minutes: z.number(), sessions: z.number() }),
-      daily: z.array(z.object({ dateKey: z.string(), label: z.string(), questions: z.number(), correct: z.number(), accuracy: z.number(), minutes: z.number() })),
+      daily: z.array(z.object({
+        dateKey: z.string(),
+        label: z.string(),
+        questions: z.number(),
+        correct: z.number(),
+        accuracy: z.number(),
+        minutes: z.number(),
+        repeatWrong: z.number(),
+        repeatFixed: z.number(),
+      })),
+      repeatStats: z.object({
+        firstTimeTotal: z.number(),
+        firstTimeAccuracy: z.number(),
+        repeatTotal: z.number(),
+        repeatAccuracy: z.number(),
+        revengeTotal: z.number(),
+        revengeFixed: z.number(),
+        revengeRate: z.number(),
+        stubbornTotal: z.number(),
+        stubbornRemaining: z.number(),
+        stubbornCleared: z.number(),
+        rushWrongCount: z.number(),
+        rushTimedWrongTotal: z.number(),
+      }),
+      chapterMasteryLevels: z.object({
+        weak: z.number(),
+        borderline: z.number(),
+        mastered: z.number(),
+      }),
+      focusStats: z.object({
+        trackedSessions: z.number(),
+        avgFocusScore: z.number().nullable(),
+        totalBlurCount: z.number(),
+        totalBlurMinutes: z.number(),
+        totalIdlePauses: z.number(),
+      }),
       subjects: z.array(z.object({
         key: z.string(), name: z.string(), color: z.string(),
         attempts: z.number(), correct: z.number(), accuracy: z.number(),
@@ -1824,7 +1911,60 @@ export const Actions = {
         };
       };
 
-      const daily: { dateKey: string; label: string; questions: number; correct: number; accuracy: number; minutes: number }[] = [];
+      const priorSeen = new Set<string>();
+      const priorWrong = new Set<string>();
+      const dailyRepeat = new Map<string, { repeatWrong: number; repeatFixed: number }>();
+      let firstTimeTotal = 0;
+      let firstTimeCorrect = 0;
+      let repeatTotal = 0;
+      let repeatCorrect = 0;
+      let revengeTotal = 0;
+      let revengeFixed = 0;
+      let rushWrongCount = 0;
+      let rushTimedWrongTotal = 0;
+
+      for (const x of datedAttempts) {
+        const key = x.a.questionKey;
+        const ok = x.a.isCorrect === 1;
+        const isFirst = !priorSeen.has(key);
+        const hadWrongBefore = priorWrong.has(key);
+        if (isFirst) {
+          firstTimeTotal++;
+          if (ok) firstTimeCorrect++;
+        } else {
+          repeatTotal++;
+          if (ok) repeatCorrect++;
+        }
+        if (hadWrongBefore) {
+          revengeTotal++;
+          const dEntry = dailyRepeat.get(x.date) ?? { repeatWrong: 0, repeatFixed: 0 };
+          if (ok) {
+            revengeFixed++;
+            dEntry.repeatFixed++;
+          } else {
+            dEntry.repeatWrong++;
+          }
+          dailyRepeat.set(x.date, dEntry);
+        }
+        const spent = (x.a as { spentSeconds?: number }).spentSeconds ?? 0;
+        if (!ok && spent > 0) {
+          rushTimedWrongTotal++;
+          if (spent <= 8) rushWrongCount++;
+        }
+        priorSeen.add(key);
+        if (!ok) priorWrong.add(key);
+      }
+
+      const daily: {
+        dateKey: string;
+        label: string;
+        questions: number;
+        correct: number;
+        accuracy: number;
+        minutes: number;
+        repeatWrong: number;
+        repeatFixed: number;
+      }[] = [];
       const weekdayNames = ["日", "一", "二", "三", "四", "五", "六"];
       for (let i = 6; i >= 0; i--) {
         const dk = addDays(dateKey, -i);
@@ -1832,6 +1972,7 @@ export const Actions = {
         const corr = att.filter((x) => x.a.isCorrect === 1).length;
         const sess = completed.filter((s) => s.dateKey === dk);
         const wd = new Date(`${dk}T00:00:00Z`).getUTCDay();
+        const dr = dailyRepeat.get(dk);
         daily.push({
           dateKey: dk,
           label: i === 0 ? "今天" : `週${weekdayNames[wd] ?? ""}`,
@@ -1839,6 +1980,8 @@ export const Actions = {
           correct: corr,
           accuracy: att.length ? Math.round((corr / att.length) * 100) : 0,
           minutes: sess.reduce((sum, s) => sum + Math.round(s.elapsedSeconds / 60), 0),
+          repeatWrong: dr?.repeatWrong ?? 0,
+          repeatFixed: dr?.repeatFixed ?? 0,
         });
       }
 
@@ -1925,6 +2068,33 @@ export const Actions = {
         (m) => m.status === "open" && mistakeReviewable(m.questionKey),
       ).length;
       const mastered = mistakeRows.filter((m) => m.status === "mastered").length;
+      const stubbornRows = mistakeRows.filter((m) => m.wrongCount >= 2);
+      const stubbornRemaining = stubbornRows.filter(
+        (m) => m.status === "open" && mistakeReviewable(m.questionKey),
+      ).length;
+      const stubbornCleared = stubbornRows.filter((m) => m.status === "mastered").length;
+
+      let weakChapters = 0;
+      let borderlineChapters = 0;
+      let masteredChaptersTotal = 0;
+      for (const v of chapterStats.values()) {
+        if (v.n < 2) continue;
+        const ratio = v.c / v.n;
+        if (ratio >= 0.8) masteredChaptersTotal++;
+        else if (ratio >= 0.6) borderlineChapters++;
+        else weakChapters++;
+      }
+
+      const trackedRows = [...completed, ...mocks].filter(
+        (r) => typeof (r as { blurCount?: unknown }).blurCount === "number",
+      ) as { elapsedSeconds: number; blurCount: number; blurSeconds: number; idlePauseCount: number }[];
+      const focusScoreSum = trackedRows.reduce(
+        (sum, r) => sum + computeFocusScore(r.elapsedSeconds, r.blurCount, r.blurSeconds ?? 0, r.idlePauseCount ?? 0),
+        0,
+      );
+      const totalBlurCount = trackedRows.reduce((sum, r) => sum + r.blurCount, 0);
+      const totalBlurSeconds = trackedRows.reduce((sum, r) => sum + (r.blurSeconds ?? 0), 0);
+      const totalIdlePauses = trackedRows.reduce((sum, r) => sum + (r.idlePauseCount ?? 0), 0);
 
       return {
         hasData: totalQuestions > 0 || completed.length > 0,
@@ -1944,6 +2114,32 @@ export const Actions = {
         thisWeek: periodStats(weekStart, dateKey),
         lastWeek: periodStats(lastWeekStart, lastWeekEnd),
         daily,
+        repeatStats: {
+          firstTimeTotal,
+          firstTimeAccuracy: firstTimeTotal ? Math.round((firstTimeCorrect / firstTimeTotal) * 100) : 0,
+          repeatTotal,
+          repeatAccuracy: repeatTotal ? Math.round((repeatCorrect / repeatTotal) * 100) : 0,
+          revengeTotal,
+          revengeFixed,
+          revengeRate: revengeTotal ? Math.round((revengeFixed / revengeTotal) * 100) : 0,
+          stubbornTotal: stubbornRows.length,
+          stubbornRemaining,
+          stubbornCleared,
+          rushWrongCount,
+          rushTimedWrongTotal,
+        },
+        chapterMasteryLevels: {
+          weak: weakChapters,
+          borderline: borderlineChapters,
+          mastered: masteredChaptersTotal,
+        },
+        focusStats: {
+          trackedSessions: trackedRows.length,
+          avgFocusScore: trackedRows.length ? Math.round(focusScoreSum / trackedRows.length) : null,
+          totalBlurCount,
+          totalBlurMinutes: Math.round(totalBlurSeconds / 60),
+          totalIdlePauses,
+        },
         subjects,
         chapters,
         mistakesOpen: open,

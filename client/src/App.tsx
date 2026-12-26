@@ -14,10 +14,13 @@ Check,
 ChevronRight,
 Clock,
 Cloud,
+Eye,
 Flag,
 Flame,
 Headphones,
 Home,
+Maximize2,
+Minimize2,
 NotebookPen,
 Pause,
 Play,
@@ -224,6 +227,155 @@ interface Summary {
   plannedMinutes: number;
   avgSecondsPerQuestion: number;
   questionsPer10Min: number;
+  blurCount: number;
+  blurSeconds: number;
+  idlePauseCount: number;
+  focusScore: number;
+}
+
+interface FocusMetrics {
+  elapsedSeconds: number;
+  blurCount: number;
+  blurSeconds: number;
+  idlePauseCount: number;
+  spentByKey: Record<string, number>;
+}
+
+const BLUR_GRACE_SECONDS = 5;
+const IDLE_TIMEOUT_SECONDS = 90;
+
+/**
+ * Tracks active study time, per-question time, window switches, and idle pauses
+ * so away/idle time never inflates study duration or slows average pace.
+ */
+function useFocusGuard(currentQuestionKey: string) {
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const [blurCount, setBlurCount] = useState(0);
+  const [blurSeconds, setBlurSeconds] = useState(0);
+  const [idlePauseCount, setIdlePauseCount] = useState(0);
+  const [idlePaused, setIdlePaused] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  const qKeyRef = useRef(currentQuestionKey);
+  qKeyRef.current = currentQuestionKey;
+
+  const spentByKeyRef = useRef<Record<string, number>>({});
+  const lastActivityRef = useRef(Date.now());
+  const hiddenSinceRef = useRef<number | null>(null);
+  const countedBlurRef = useRef(false);
+  const stateRef = useRef({ elapsedSeconds: 0, blurCount: 0, blurSeconds: 0, idlePauseCount: 0, idlePaused: false });
+  stateRef.current = { elapsedSeconds, blurCount, blurSeconds, idlePauseCount, idlePaused };
+
+  useEffect(() => {
+    const markActivity = () => {
+      lastActivityRef.current = Date.now();
+    };
+    const events = ["pointerdown", "keydown", "scroll", "touchstart"] as const;
+    events.forEach((ev) => window.addEventListener(ev, markActivity, { passive: true }));
+
+    const onVisOrBlur = () => {
+      const hidden = document.visibilityState === "hidden" || !document.hasFocus();
+      if (hidden) {
+        if (hiddenSinceRef.current == null) {
+          hiddenSinceRef.current = Date.now();
+          countedBlurRef.current = false;
+        }
+      } else {
+        hiddenSinceRef.current = null;
+        countedBlurRef.current = false;
+        lastActivityRef.current = Date.now();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisOrBlur);
+    window.addEventListener("blur", onVisOrBlur);
+    window.addEventListener("focus", onVisOrBlur);
+
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener("fullscreenchange", onFsChange);
+
+    const timer = setInterval(() => {
+      const hidden = document.visibilityState === "hidden" || !document.hasFocus();
+      if (hidden) {
+        if (hiddenSinceRef.current == null) {
+          hiddenSinceRef.current = Date.now();
+          countedBlurRef.current = false;
+        }
+        const awaySec = Math.floor((Date.now() - hiddenSinceRef.current) / 1000);
+        if (awaySec >= BLUR_GRACE_SECONDS) {
+          if (!countedBlurRef.current) {
+            countedBlurRef.current = true;
+            setBlurCount((c) => c + 1);
+            setBlurSeconds((s) => s + BLUR_GRACE_SECONDS);
+          } else {
+            setBlurSeconds((s) => s + 1);
+          }
+          return;
+        }
+      } else if (hiddenSinceRef.current != null) {
+        hiddenSinceRef.current = null;
+        countedBlurRef.current = false;
+      }
+
+      if (stateRef.current.idlePaused) return;
+
+      const idleSec = Math.floor((Date.now() - lastActivityRef.current) / 1000);
+      if (idleSec >= IDLE_TIMEOUT_SECONDS) {
+        setIdlePaused(true);
+        setIdlePauseCount((c) => c + 1);
+        return;
+      }
+
+      setElapsedSeconds((s) => s + 1);
+      const k = qKeyRef.current;
+      if (k) spentByKeyRef.current[k] = (spentByKeyRef.current[k] ?? 0) + 1;
+    }, 1000);
+
+    return () => {
+      clearInterval(timer);
+      events.forEach((ev) => window.removeEventListener(ev, markActivity));
+      document.removeEventListener("visibilitychange", onVisOrBlur);
+      window.removeEventListener("blur", onVisOrBlur);
+      window.removeEventListener("focus", onVisOrBlur);
+      document.removeEventListener("fullscreenchange", onFsChange);
+    };
+  }, []);
+
+  const resumeFromIdle = () => {
+    lastActivityRef.current = Date.now();
+    setIdlePaused(false);
+  };
+
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await document.documentElement.requestFullscreen();
+      }
+    } catch {
+      // Ignore if browser blocks fullscreen API.
+    }
+  };
+
+  const getMetrics = (): FocusMetrics => ({
+    elapsedSeconds: stateRef.current.elapsedSeconds,
+    blurCount: stateRef.current.blurCount,
+    blurSeconds: stateRef.current.blurSeconds,
+    idlePauseCount: stateRef.current.idlePauseCount,
+    spentByKey: { ...spentByKeyRef.current },
+  });
+
+  return {
+    elapsedSeconds,
+    blurCount,
+    blurSeconds,
+    idlePauseCount,
+    idlePaused,
+    resumeFromIdle,
+    isFullscreen,
+    toggleFullscreen,
+    getMetrics,
+  };
 }
 
 // Renders a question stem with fill-in blanks drawn as real underlined
@@ -472,12 +624,20 @@ export function App() {
   });
 
   const submitMockMut = useMutation({
-    mutationFn: async (ms: MockSession) => {
-      const elapsed = Math.round((Date.now() - ms.startedAt) / 1000);
+    mutationFn: async (args: { session: MockSession; focus?: FocusMetrics }) => {
+      const ms = args.session;
+      const elapsed = args.focus?.elapsedSeconds ?? Math.round((Date.now() - ms.startedAt) / 1000);
       const answers = ms.questions.map((q) => q.kind === "fill"
-        ? { questionKey: q.key, chosenIndex: -1, fillText: ms.fillAnswers[q.key] ?? "" }
-        : { questionKey: q.key, chosenIndex: ms.answers[q.key] ?? -1 });
-      const res = await api.submitMockExam({ examId: ms.examId, elapsedSeconds: elapsed, answers });
+        ? { questionKey: q.key, chosenIndex: -1, fillText: ms.fillAnswers[q.key] ?? "", spentSeconds: args.focus?.spentByKey[q.key] ?? 0 }
+        : { questionKey: q.key, chosenIndex: ms.answers[q.key] ?? -1, spentSeconds: args.focus?.spentByKey[q.key] ?? 0 });
+      const res = await api.submitMockExam({
+        examId: ms.examId,
+        elapsedSeconds: elapsed,
+        blurCount: args.focus?.blurCount ?? 0,
+        blurSeconds: args.focus?.blurSeconds ?? 0,
+        idlePauseCount: args.focus?.idlePauseCount ?? 0,
+        answers,
+      });
       return res;
     },
     onSuccess: (res) => {
@@ -487,19 +647,23 @@ export function App() {
       void queryClient.invalidateQueries({ queryKey: ["mockInfo"] });
       void queryClient.invalidateQueries({ queryKey: ["mistakes"] });
       void queryClient.invalidateQueries({ queryKey: ["report"] });
+      void queryClient.invalidateQueries({ queryKey: ["outcomes"] });
     },
     onError: (e) => setStartError(e instanceof Error ? e.message : "交卷失敗，請再試一次"),
   });
 
   const finishMut = useMutation({
-    mutationFn: async (args: { lesson: Lesson }) => {
+    mutationFn: async (args: { lesson: Lesson; focus?: FocusMetrics }) => {
       const elapsed = Math.max(
         1,
-        Math.round((Date.now() - args.lesson.startedAt) / 1000),
+        args.focus?.elapsedSeconds ?? Math.round((Date.now() - args.lesson.startedAt) / 1000),
       );
       const res = await api.finishSession({
         sessionId: args.lesson.sessionId,
         elapsedSeconds: elapsed,
+        blurCount: args.focus?.blurCount ?? 0,
+        blurSeconds: args.focus?.blurSeconds ?? 0,
+        idlePauseCount: args.focus?.idlePauseCount ?? 0,
       });
       return { res, elapsed, lesson: args.lesson };
     },
@@ -515,6 +679,10 @@ export function App() {
         plannedMinutes: res.plannedMinutes,
         avgSecondsPerQuestion: res.avgSecondsPerQuestion,
         questionsPer10Min: res.questionsPer10Min,
+        blurCount: res.blurCount,
+        blurSeconds: res.blurSeconds,
+        idlePauseCount: res.idlePauseCount,
+        focusScore: res.focusScore,
       });
       setLesson(null);
       void queryClient.invalidateQueries({ queryKey: ["dashboard"] });
@@ -530,14 +698,14 @@ export function App() {
       <LessonPlayer
         lesson={lesson}
         setLesson={setLesson}
-        onFinish={() => {
+        onFinish={(focus) => {
           const answered = lesson.index + (lesson.feedback ? 1 : 0);
           if (answered === 0) {
             // Nothing answered yet — just leave, don't record an empty lesson.
             setLesson(null);
             return;
           }
-          finishMut.mutate({ lesson });
+          finishMut.mutate({ lesson, focus });
         }}
         finishing={finishMut.isPending}
       />
@@ -549,7 +717,7 @@ export function App() {
       <MockPlayer
         session={mockSession}
         setSession={setMockSession}
-        onSubmit={() => submitMockMut.mutate(mockSession)}
+        onSubmit={(focus) => submitMockMut.mutate({ session: mockSession, focus })}
         submitting={submitMockMut.isPending}
         onAbort={() => setMockSession(null)}
       />
@@ -1089,21 +1257,15 @@ function StudentHome(props: {
 function LessonPlayer(props: {
   lesson: Lesson;
   setLesson: (l: Lesson | null) => void;
-  onFinish: () => void;
+  onFinish: (focus: FocusMetrics) => void;
   finishing: boolean;
 }) {
   const { lesson, setLesson } = props;
-  const [elapsed, setElapsed] = useState(0);
+  const currentQKey = lesson.questions[lesson.index]?.key ?? "";
+  const focus = useFocusGuard(currentQKey);
+  const elapsed = focus.elapsedSeconds;
   const [answerError, setAnswerError] = useState<string | null>(null);
   const finishingRef = useRef(false);
-
-  useEffect(() => {
-    const t = setInterval(
-      () => setElapsed(Math.floor((Date.now() - lesson.startedAt) / 1000)),
-      1000,
-    );
-    return () => clearInterval(t);
-  }, [lesson.startedAt]);
 
   const remaining = lesson.timed
     ? Math.max(0, lesson.timeLimitSeconds - elapsed)
@@ -1114,7 +1276,7 @@ function LessonPlayer(props: {
   useEffect(() => {
     if (lesson.timed && remaining === 0 && !finishingRef.current) {
       finishingRef.current = true;
-      props.onFinish();
+      props.onFinish(focus.getMetrics());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lesson.timed, remaining]);
@@ -1130,7 +1292,7 @@ function LessonPlayer(props: {
     },
     onSuccess: (newOnes) => {
       if (newOnes.length === 0) {
-        props.onFinish();
+        props.onFinish(focus.getMetrics());
         return;
       }
       setLesson({
@@ -1163,6 +1325,7 @@ function LessonPlayer(props: {
         sessionId: lesson.sessionId,
         questionKey: q.key,
         chosenIndex: chosen,
+        spentSeconds: focus.getMetrics().spentByKey[q.key] ?? 0,
       });
       return { res, chosen };
     },
@@ -1210,11 +1373,11 @@ function LessonPlayer(props: {
       <SafeAreaTopScrim backgroundColor="var(--bg)" />
       <main className="mx-auto w-full max-w-3xl px-4 pb-10 pt-4">
         {/* Lesson header */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 sm:gap-3">
           <button
             type="button"
             aria-label="結束這堂課"
-            onClick={props.onFinish}
+            onClick={() => props.onFinish(focus.getMetrics())}
             disabled={props.finishing}
             className="flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm font-bold disabled:opacity-50"
           >
@@ -1226,16 +1389,34 @@ function LessonPlayer(props: {
           >
             {lesson.subjectName}・{MODE_NAME[lesson.mode] ?? lesson.mode}
           </span>
+          <button
+            type="button"
+            aria-label={focus.isFullscreen ? "退出全螢幕" : "進入全螢幕專注模式"}
+            onClick={() => void focus.toggleFullscreen()}
+            title="切換全螢幕專注模式"
+            className="ml-auto flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--dim)]"
+          >
+            {focus.isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            <span className="hidden sm:inline">{focus.isFullscreen ? "退出專注" : "專注全螢幕"}</span>
+          </button>
           {lesson.timed ? (
-            <span className={`tnum ml-auto flex items-center gap-1 rounded-full px-3 py-1 text-sm font-black ${timeUrgent ? "bg-[var(--bad)] text-white" : ""}`} style={timeUrgent ? undefined : { backgroundColor: lesson.soft, color: lesson.color }}>
+            <span className={`tnum flex items-center gap-1 rounded-full px-3 py-1 text-sm font-black ${timeUrgent ? "bg-[var(--bad)] text-white" : ""}`} style={timeUrgent ? undefined : { backgroundColor: lesson.soft, color: lesson.color }}>
               <Timer size={15} /> 剩 {fmtClock(remaining ?? 0)}
             </span>
           ) : (
-            <span className="tnum ml-auto flex items-center gap-1 text-sm font-medium text-[var(--dim)]">
+            <span className="tnum flex items-center gap-1 text-sm font-medium text-[var(--dim)]">
               <Clock size={15} /> {fmtClock(elapsed)}
             </span>
           )}
         </div>
+        {focus.idlePaused && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--accent)] bg-[var(--surface)] px-4 py-3 text-sm">
+            <span><strong>已暫停計時：</strong>偵測到暫時休息或離開，這段時間不算入答題速度喔。</span>
+            <button type="button" onClick={focus.resumeFromIdle} className="rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-black text-[#1e2a3a]">
+              繼續計時
+            </button>
+          </div>
+        )}
 
         <div
           className="mt-4 h-2 overflow-hidden rounded-full bg-[var(--surface-alt)]"
@@ -1464,6 +1645,9 @@ function SummaryScreen(props: { summary: Summary; onHome: () => void; onMistakes
               <p className="mt-0.5 text-xs text-[var(--dim)]">實際 / 計畫時間</p>
             </div>
           </div>
+          <p className="tnum mt-3 rounded-xl bg-[var(--surface-alt)] px-3 py-2 text-xs text-[var(--dim)]">
+            <strong>專心度 {s.focusScore}%：</strong>離開畫面 {s.blurCount} 次（共 {s.blurSeconds} 秒）・自動暫停 {s.idlePauseCount} 次
+          </p>
           <p className="mt-4 text-sm text-[var(--dim)]">
             {isReview
               ? `這輪錯題重練共複習了 ${s.totalQuestions} 題，用時 ${Math.max(1, Math.round(s.elapsedSeconds / 60))} 分鐘。`
@@ -1639,20 +1823,21 @@ function MockSetupView(props: { subjects: SubjectInfo[]; starting: boolean; star
 }
 
 // ── Mock exam: timed player ──────────────────────────────────────────────
-function MockPlayer(props: { session: MockSession; setSession: (s: MockSession) => void; onSubmit: () => void; submitting: boolean; onAbort: () => void }) {
+function MockPlayer(props: { session: MockSession; setSession: (s: MockSession) => void; onSubmit: (focus: FocusMetrics) => void; submitting: boolean; onAbort: () => void }) {
   const { session, setSession } = props;
-  const [remaining, setRemaining] = useState(session.timeLimitSeconds);
+  const currentQKey = session.questions[session.index]?.key ?? "";
+  const focus = useFocusGuard(currentQKey);
+  const remaining = Math.max(0, session.timeLimitSeconds - focus.elapsedSeconds);
   const [showNav, setShowNav] = useState(false);
   const [confirmSubmit, setConfirmSubmit] = useState(false);
+  const submittedRef = useRef(false);
   useEffect(() => {
-    const t = setInterval(() => {
-      const left = session.timeLimitSeconds - Math.floor((Date.now() - session.startedAt) / 1000);
-      setRemaining(Math.max(0, left));
-      if (left <= 0) { clearInterval(t); props.onSubmit(); }
-    }, 500);
-    return () => clearInterval(t);
+    if (remaining <= 0 && !submittedRef.current) {
+      submittedRef.current = true;
+      props.onSubmit(focus.getMetrics());
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session.startedAt, session.timeLimitSeconds]);
+  }, [remaining]);
   const q = session.questions[session.index];
   if (!q) return null;
   const isAnswered = (qq: MockQuestion) => qq.kind === "fill" ? (session.fillAnswers[qq.key] ?? "").trim() !== "" : session.answers[qq.key] != null;
@@ -1672,9 +1857,26 @@ function MockPlayer(props: { session: MockSession; setSession: (s: MockSession) 
       <main className="mx-auto w-full max-w-3xl px-4 pb-10 pt-4">
         <div className="flex items-center gap-2">
           <span className="rounded-full bg-[#1e2a3a] px-3 py-1 text-sm font-bold text-white">{session.title}</span>
-          <span className={`tnum ml-auto flex items-center gap-1 rounded-full px-3 py-1.5 font-black ${isUrgent ? "bg-[var(--bad)] text-white" : "bg-[var(--surface)] border border-[var(--border)]"}`}><Timer size={16} /> {fmtClock(remaining)} {isUrgent && "快沒時間了"}</span>
+          <button
+            type="button"
+            aria-label={focus.isFullscreen ? "退出全螢幕" : "進入全螢幕專注模式"}
+            onClick={() => void focus.toggleFullscreen()}
+            className="ml-auto flex items-center gap-1 rounded-full border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 text-xs font-bold text-[var(--dim)]"
+          >
+            {focus.isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            <span className="hidden sm:inline">{focus.isFullscreen ? "退出專注" : "專注全螢幕"}</span>
+          </button>
+          <span className={`tnum flex items-center gap-1 rounded-full px-3 py-1.5 font-black ${isUrgent ? "bg-[var(--bad)] text-white" : "bg-[var(--surface)] border border-[var(--border)]"}`}><Timer size={16} /> {fmtClock(remaining)} {isUrgent && "快沒時間了"}</span>
           <button type="button" aria-label="提前交卷" onClick={openSubmitConfirm} className="rounded-full bg-[var(--accent)] px-3 py-1.5 text-sm font-black text-[#1e2a3a]">交卷</button>
         </div>
+        {focus.idlePaused && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--accent)] bg-[var(--surface)] px-4 py-3 text-sm">
+            <span><strong>模擬考暫停計時：</strong>偵測到暫時離開或休息，點一下繼續作答。</span>
+            <button type="button" onClick={focus.resumeFromIdle} className="rounded-xl bg-[var(--accent)] px-3 py-1.5 text-xs font-black text-[#1e2a3a]">
+              繼續考試
+            </button>
+          </div>
+        )}
         <div className="mt-3 h-2 overflow-hidden rounded-full bg-[var(--surface-alt)]" role="progressbar" aria-label="模擬考進度" aria-valuenow={Math.round((answeredCount / session.questions.length) * 100)} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-full bg-[#1e2a3a]" style={{ width: `${(answeredCount / session.questions.length) * 100}%` }} />
         </div>
@@ -1741,7 +1943,7 @@ function MockPlayer(props: { session: MockSession; setSession: (s: MockSession) 
             <p className="mt-1 text-sm text-[var(--dim)]">已答 {answeredCount} / {session.questions.length} 題{answeredCount < session.questions.length ? `，還有 ${session.questions.length - answeredCount} 題沒答，沒答算錯喔。` : "，全部都有作答。"}交卷後才能看到分數和解析。</p>
             <div className="mt-3 flex gap-2">
               <button type="button" aria-label="取消交卷繼續作答" onClick={() => setConfirmSubmit(false)} className="flex-1 rounded-xl border border-[var(--border)] py-3 font-bold">繼續作答</button>
-              <button type="button" aria-label="確認交卷" disabled={props.submitting} onClick={props.onSubmit} className="flex-1 rounded-xl bg-[var(--bad)] py-3 font-black text-white disabled:opacity-50">{props.submitting ? "批改中…" : "確認交卷"}</button>
+              <button type="button" aria-label="確認交卷" disabled={props.submitting} onClick={() => props.onSubmit(focus.getMetrics())} className="flex-1 rounded-xl bg-[var(--bad)] py-3 font-black text-white disabled:opacity-50">{props.submitting ? "批改中…" : "確認交卷"}</button>
             </div>
           </div>
         )}
@@ -1782,6 +1984,9 @@ function MockResultScreen(props: { result: MockResultData; onHome: () => void; o
             </div>
           )}
           <p className="mt-3 text-sm"><strong>配速分析：</strong>每題平均 {r.avgSecondsPerQuestion} 秒。{r.paceVerdict}</p>
+          <p className="tnum mt-2 rounded-xl bg-[var(--surface-alt)] px-3 py-2 text-xs text-[var(--dim)]">
+            <strong>專心度 {r.focusScore}%：</strong>離開畫面 {r.blurCount} 次（共 {r.blurSeconds} 秒）・自動暫停 {r.idlePauseCount} 次
+          </p>
           {r.subjectBreakdown.length > 1 && (
             <div className="mt-4 space-y-2">
               {r.subjectBreakdown.map((b) => (
@@ -2258,7 +2463,7 @@ function OutcomesView(props: { onBack: () => void }) {
           <section aria-label="近七天練習量" className="mt-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
             <div className="flex items-baseline justify-between">
               <h2 className="font-black">近 7 天練習量</h2>
-              <span className="text-xs text-[var(--dim)]">柱高 = 當天題數・下方是正確率</span>
+              <span className="text-xs text-[var(--dim)]">柱高 = 當天題數・下方是正確率與錯題回測</span>
             </div>
             {(() => {
               const max = Math.max(1, ...o.daily.map((d) => d.questions));
@@ -2275,6 +2480,12 @@ function OutcomesView(props: { onBack: () => void }) {
                       </div>
                       <span className="text-xs font-bold">{d.label}</span>
                       <span className="tnum text-[11px] text-[var(--dim)]">{d.questions > 0 ? `${d.accuracy}%` : "休息"}</span>
+                      {d.questions > 0 && (d.repeatWrong > 0 || d.repeatFixed > 0) && (
+                        <div className="tnum flex flex-col items-center text-[10px] leading-tight">
+                          {d.repeatWrong > 0 && <span className="font-bold text-[var(--bad)]">再錯 {d.repeatWrong}</span>}
+                          {d.repeatFixed > 0 && <span className="font-bold text-[var(--good)]">救回 {d.repeatFixed}</span>}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -2294,6 +2505,81 @@ function OutcomesView(props: { onBack: () => void }) {
                 <p className="tnum mt-0.5 flex items-center gap-1.5 font-black">{o.thisWeek.minutes} 分 <DeltaChip delta={o.thisWeek.minutes - o.lastWeek.minutes} unit=" 分" /></p>
               </div>
             </div>
+          </section>
+
+          {/* True progress & focus indicators */}
+          <section aria-label="真實進步與專心度指標" className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <p className="text-xs font-bold text-[var(--dim)]">初見新題 vs 重刷舊題</p>
+              <div className="tnum mt-2 flex items-baseline gap-4">
+                <div>
+                  <span className="text-2xl font-black">{o.repeatStats.firstTimeTotal ? `${o.repeatStats.firstTimeAccuracy}%` : "—"}</span>
+                  <span className="ml-1 text-xs text-[var(--dim)]">新題（{o.repeatStats.firstTimeTotal} 題）</span>
+                </div>
+                <div className="text-sm text-[var(--dim)]">
+                  重刷 <strong className="text-[var(--text)]">{o.repeatStats.repeatTotal ? `${o.repeatStats.repeatAccuracy}%` : "—"}</strong>（{o.repeatStats.repeatTotal} 題）
+                </div>
+              </div>
+              <p className="mt-1.5 text-xs text-[var(--dim)]">看「新題正確率」有沒有上升，才不會被重刷熟題假象騙到。</p>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <p className="text-xs font-bold text-[var(--dim)]">錯題復仇率（曾錯題再寫）</p>
+              <div className="tnum mt-2 flex items-baseline gap-3">
+                <span className="text-2xl font-black">{o.repeatStats.revengeTotal ? `${o.repeatStats.revengeRate}%` : "—"}</span>
+                <span className="text-xs text-[var(--dim)]">
+                  {o.repeatStats.revengeTotal
+                    ? `共回測 ${o.repeatStats.revengeTotal} 題・救回 ${o.repeatStats.revengeFixed} 題`
+                    : "重刷錯題後會出現在這裡"}
+                </span>
+              </div>
+              <p className="mt-1.5 text-xs text-[var(--dim)]">曾寫錯的題目再寫一次能答對的比例，反映訂正有沒有記牢。</p>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <p className="text-xs font-bold text-[var(--dim)]">頑固魔王題（錯 2 次以上）</p>
+              <div className="tnum mt-2 flex items-baseline gap-3">
+                <span className="text-2xl font-black">{o.repeatStats.stubbornRemaining} 題</span>
+                <span className="text-xs font-bold text-[var(--good)]">已攻克 {o.repeatStats.stubbornCleared} 題</span>
+              </div>
+              <p className="mt-1.5 text-xs text-[var(--dim)]">累積卡關 ≥ 2 次的題目（共 {o.repeatStats.stubbornTotal} 題），清零魔王題最能拉高會考分數。</p>
+            </div>
+
+            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+              <p className="text-xs font-bold text-[var(--dim)]">章節紅綠燈 &amp; 秒猜提醒</p>
+              <div className="tnum mt-2 flex flex-wrap items-center gap-2 text-xs font-bold">
+                <span className="rounded-full bg-[var(--bad-soft)] px-2.5 py-0.5 text-[var(--bad)]">紅燈待補 {o.chapterMasteryLevels.weak}</span>
+                <span className="rounded-full bg-[var(--surface-alt)] px-2.5 py-0.5">黃燈邊緣 {o.chapterMasteryLevels.borderline}</span>
+                <span className="rounded-full bg-[var(--good-soft)] px-2.5 py-0.5 text-[var(--good)]">綠燈精熟 {o.chapterMasteryLevels.mastered}</span>
+              </div>
+              <p className="tnum mt-2 text-xs text-[var(--dim)]">
+                疑似秒猜（≤ 8 秒答錯）：
+                {o.repeatStats.rushTimedWrongTotal > 0
+                  ? `${o.repeatStats.rushWrongCount} / ${o.repeatStats.rushTimedWrongTotal} 題`
+                  : "新課堂起開始統計"}
+              </p>
+            </div>
+          </section>
+
+          <section aria-label="專心度與防分心" className="mt-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Eye size={16} className="text-[var(--accent)]" />
+                <h2 className="text-sm font-black">專心度與防分心追蹤</h2>
+              </div>
+              {o.focusStats.avgFocusScore != null ? (
+                <span className="tnum rounded-full bg-[var(--good-soft)] px-3 py-0.5 text-xs font-black text-[var(--good)]">
+                  平均專心度 {o.focusStats.avgFocusScore}%
+                </span>
+              ) : (
+                <span className="text-xs text-[var(--dim)]">新練習或模擬考開始記錄</span>
+              )}
+            </div>
+            <p className="tnum mt-1.5 text-xs text-[var(--dim)]">
+              {o.focusStats.trackedSessions > 0
+                ? `已追蹤 ${o.focusStats.trackedSessions} 堂・離開畫面 ${o.focusStats.totalBlurCount} 次（共 ${o.focusStats.totalBlurMinutes} 分鐘，已自動扣掉不計入學習時間）・閒置暫停 ${o.focusStats.totalIdlePauses} 次。`
+                : "之後每次練習或模擬考，只要切換分頁超過 5 秒或發呆超過 90 秒會自動暫停計時，避免掛網灌水。"}
+            </p>
           </section>
 
           {/* Per-subject effectiveness + trend */}

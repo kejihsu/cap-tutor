@@ -8,6 +8,9 @@ export const studySessions = sqliteTable("study_sessions", {
   totalQuestions: integer("total_questions").notNull().default(0),
   correctCount: integer("correct_count").notNull().default(0),
   elapsedSeconds: integer("elapsed_seconds").notNull().default(0),
+  blurCount: integer("blur_count").notNull().default(0),
+  blurSeconds: integer("blur_seconds").notNull().default(0),
+  idlePauseCount: integer("idle_pause_count").notNull().default(0),
   completed: integer("completed").notNull().default(0),
   dateKey: text("date_key").notNull(), // YYYY-MM-DD in Asia/Taipei
   createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -23,6 +26,7 @@ export const attempts = sqliteTable("attempts", {
   subject: text("subject").notNull(),
   chapter: text("chapter").notNull(),
   isCorrect: integer("is_correct").notNull(),
+  spentSeconds: integer("spent_seconds").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
@@ -78,6 +82,9 @@ export const mockExams = sqliteTable("mock_exams", {
   totalQuestions: integer("total_questions").notNull().default(0),
   correctCount: integer("correct_count").notNull().default(0),
   elapsedSeconds: integer("elapsed_seconds").notNull().default(0),
+  blurCount: integer("blur_count").notNull().default(0),
+  blurSeconds: integer("blur_seconds").notNull().default(0),
+  idlePauseCount: integer("idle_pause_count").notNull().default(0),
   completed: integer("completed").notNull().default(0),
   dateKey: text("date_key").notNull(),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
@@ -94,6 +101,7 @@ export const mockAttempts = sqliteTable("mock_attempts", {
   chapter: text("chapter").notNull(),
   chosenIndex: integer("chosen_index").notNull(), // -1 = unanswered
   isCorrect: integer("is_correct").notNull(),
+  spentSeconds: integer("spent_seconds").notNull().default(0),
   createdAt: integer("created_at", { mode: "timestamp_ms" })
     .notNull()
     .$defaultFn(() => new Date()),
