@@ -1819,6 +1819,12 @@ export const Actions = {
         minutes: z.number(),
         repeatWrong: z.number(),
         repeatFixed: z.number(),
+        trackedSessions: z.number(),
+        focusScore: z.number().nullable(),
+        blurCount: z.number(),
+        blurSeconds: z.number(),
+        idlePauseCount: z.number(),
+        rushWrongCount: z.number(),
       })),
       repeatStats: z.object({
         firstTimeTotal: z.number(),
@@ -1843,6 +1849,7 @@ export const Actions = {
         trackedSessions: z.number(),
         avgFocusScore: z.number().nullable(),
         totalBlurCount: z.number(),
+        totalBlurSeconds: z.number(),
         totalBlurMinutes: z.number(),
         totalIdlePauses: z.number(),
       }),
@@ -1876,6 +1883,11 @@ export const Actions = {
         .from(schema.studySessions)
         .where(eq(schema.studySessions.completed, 1))
         .orderBy(schema.studySessions.id);
+      const mocks = await db
+        .select()
+        .from(schema.mockExams)
+        .where(eq(schema.mockExams.completed, 1))
+        .orderBy(schema.mockExams.id);
       const allAttempts = await db
         .select()
         .from(schema.attempts)
@@ -1914,6 +1926,7 @@ export const Actions = {
       const priorSeen = new Set<string>();
       const priorWrong = new Set<string>();
       const dailyRepeat = new Map<string, { repeatWrong: number; repeatFixed: number }>();
+      const dailyRushWrong = new Map<string, number>();
       let firstTimeTotal = 0;
       let firstTimeCorrect = 0;
       let repeatTotal = 0;
@@ -1949,11 +1962,18 @@ export const Actions = {
         const spent = (x.a as { spentSeconds?: number }).spentSeconds ?? 0;
         if (!ok && spent > 0) {
           rushTimedWrongTotal++;
-          if (spent <= 8) rushWrongCount++;
+          if (spent <= 8) {
+            rushWrongCount++;
+            dailyRushWrong.set(x.date, (dailyRushWrong.get(x.date) ?? 0) + 1);
+          }
         }
         priorSeen.add(key);
         if (!ok) priorWrong.add(key);
       }
+
+      const trackedAll = [...completed, ...mocks].filter(
+        (r) => typeof (r as { blurCount?: unknown }).blurCount === "number",
+      ) as { dateKey: string; elapsedSeconds: number; blurCount: number; blurSeconds: number; idlePauseCount: number }[];
 
       const daily: {
         dateKey: string;
@@ -1964,6 +1984,12 @@ export const Actions = {
         minutes: number;
         repeatWrong: number;
         repeatFixed: number;
+        trackedSessions: number;
+        focusScore: number | null;
+        blurCount: number;
+        blurSeconds: number;
+        idlePauseCount: number;
+        rushWrongCount: number;
       }[] = [];
       const weekdayNames = ["日", "一", "二", "三", "四", "五", "六"];
       for (let i = 6; i >= 0; i--) {
@@ -1971,6 +1997,11 @@ export const Actions = {
         const att = datedAttempts.filter((x) => x.date === dk);
         const corr = att.filter((x) => x.a.isCorrect === 1).length;
         const sess = completed.filter((s) => s.dateKey === dk);
+        const dayTracked = trackedAll.filter((r) => r.dateKey === dk);
+        const dayFocusSum = dayTracked.reduce(
+          (sum, r) => sum + computeFocusScore(r.elapsedSeconds, r.blurCount, r.blurSeconds ?? 0, r.idlePauseCount ?? 0),
+          0,
+        );
         const wd = new Date(`${dk}T00:00:00Z`).getUTCDay();
         const dr = dailyRepeat.get(dk);
         daily.push({
@@ -1982,6 +2013,12 @@ export const Actions = {
           minutes: sess.reduce((sum, s) => sum + Math.round(s.elapsedSeconds / 60), 0),
           repeatWrong: dr?.repeatWrong ?? 0,
           repeatFixed: dr?.repeatFixed ?? 0,
+          trackedSessions: dayTracked.length,
+          focusScore: dayTracked.length ? Math.round(dayFocusSum / dayTracked.length) : null,
+          blurCount: dayTracked.reduce((sum, r) => sum + r.blurCount, 0),
+          blurSeconds: dayTracked.reduce((sum, r) => sum + (r.blurSeconds ?? 0), 0),
+          idlePauseCount: dayTracked.reduce((sum, r) => sum + (r.idlePauseCount ?? 0), 0),
+          rushWrongCount: dailyRushWrong.get(dk) ?? 0,
         });
       }
 
@@ -2043,11 +2080,6 @@ export const Actions = {
           accuracy: Math.round((v.c / v.n) * 100),
         }));
 
-      const mocks = await db
-        .select()
-        .from(schema.mockExams)
-        .where(eq(schema.mockExams.completed, 1))
-        .orderBy(schema.mockExams.id);
       const mockAcc = (m: (typeof mocks)[number]) =>
         m.totalQuestions ? Math.round((m.correctCount / m.totalQuestions) * 100) : 0;
       const mockHalf = Math.floor(mocks.length / 2);
@@ -2085,9 +2117,7 @@ export const Actions = {
         else weakChapters++;
       }
 
-      const trackedRows = [...completed, ...mocks].filter(
-        (r) => typeof (r as { blurCount?: unknown }).blurCount === "number",
-      ) as { elapsedSeconds: number; blurCount: number; blurSeconds: number; idlePauseCount: number }[];
+      const trackedRows = trackedAll;
       const focusScoreSum = trackedRows.reduce(
         (sum, r) => sum + computeFocusScore(r.elapsedSeconds, r.blurCount, r.blurSeconds ?? 0, r.idlePauseCount ?? 0),
         0,
@@ -2137,6 +2167,7 @@ export const Actions = {
           trackedSessions: trackedRows.length,
           avgFocusScore: trackedRows.length ? Math.round(focusScoreSum / trackedRows.length) : null,
           totalBlurCount,
+          totalBlurSeconds,
           totalBlurMinutes: Math.round(totalBlurSeconds / 60),
           totalIdlePauses,
         },

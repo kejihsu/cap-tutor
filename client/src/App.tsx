@@ -2398,6 +2398,20 @@ function EnglishLabView(props: { onBack: () => void }) {
 
 // ── Learning outcomes (KPI dashboard) ────────────────────────────────────
 
+function fmtAwayTime(sec: number): string {
+  if (sec <= 0) return "0 秒";
+  if (sec < 60) return `${sec} 秒`;
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return s > 0 ? `${m} 分 ${s} 秒` : `${m} 分`;
+}
+
+function focusBadgeClass(score: number): string {
+  if (score >= 85) return "bg-[var(--good-soft)] text-[var(--good)]";
+  if (score >= 65) return "bg-[var(--surface-alt)] text-[var(--text)]";
+  return "bg-[var(--bad-soft)] text-[var(--bad)]";
+}
+
 function DeltaChip({ delta, unit }: { delta: number; unit: string }) {
   if (delta === 0)
     return <span className="tnum inline-flex shrink-0 items-center whitespace-nowrap rounded-full bg-[var(--surface-alt)] px-2 py-0.5 text-xs font-bold text-[var(--dim)]">持平</span>;
@@ -2507,6 +2521,88 @@ function OutcomesView(props: { onBack: () => void }) {
             </div>
           </section>
 
+          {/* Focus & anti-distraction (overall + per-day breakdown) */}
+          <section aria-label="專心度與防分心" className="mt-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Eye size={17} className="text-[var(--accent)]" />
+                <h2 className="font-black">專心度與防分心追蹤</h2>
+              </div>
+              {o.focusStats.avgFocusScore != null ? (
+                <span className={`tnum whitespace-nowrap rounded-full px-3 py-0.5 text-xs font-black ${focusBadgeClass(o.focusStats.avgFocusScore)}`}>
+                  平均專心度 {o.focusStats.avgFocusScore}%
+                </span>
+              ) : (
+                <span className="text-xs text-[var(--dim)]">新練習或模擬考開始記錄</span>
+              )}
+            </div>
+
+            {o.focusStats.trackedSessions > 0 ? (
+              <div className="tnum mt-3 grid grid-cols-3 gap-2">
+                <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3">
+                  <p className="text-[11px] text-[var(--dim)]">已追蹤堂數</p>
+                  <p className="mt-0.5 whitespace-nowrap text-lg font-black sm:text-xl">{o.focusStats.trackedSessions} 堂</p>
+                </div>
+                <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3">
+                  <p className="text-[11px] text-[var(--dim)]">離開畫面</p>
+                  <p className="mt-0.5 whitespace-nowrap text-lg font-black sm:text-xl">{o.focusStats.totalBlurCount} 次</p>
+                  <p className="text-[11px] text-[var(--dim)]">共 {fmtAwayTime(o.focusStats.totalBlurSeconds)}</p>
+                </div>
+                <div className="rounded-xl bg-[var(--surface-alt)] p-2.5 sm:p-3">
+                  <p className="text-[11px] text-[var(--dim)]">閒置暫停</p>
+                  <p className="mt-0.5 whitespace-nowrap text-lg font-black sm:text-xl">{o.focusStats.totalIdlePauses} 次</p>
+                  <p className="text-[11px] text-[var(--dim)]">發呆 &gt; 90 秒</p>
+                </div>
+              </div>
+            ) : (
+              <p className="mt-2 text-xs leading-relaxed text-[var(--dim)]">
+                之後每次練習或模擬考，切換分頁超過 5 秒或發呆超過 90 秒會自動暫停計時，避免掛網灌水。
+              </p>
+            )}
+
+            <div className="mt-4 border-t border-[var(--border)] pt-3">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-xs font-black">近 7 天每日分心明細</h3>
+                <span className="text-[11px] text-[var(--dim)]">離開 &gt; 5 秒記 1 次，時間已自動扣掉</span>
+              </div>
+              <ul className="mt-2 divide-y divide-[var(--border)]">
+                {[...o.daily].reverse().map((d) => (
+                  <li key={d.dateKey} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+                    <div className="flex items-center gap-2">
+                      <span className="w-8 font-black">{d.label}</span>
+                      <span className="tnum text-[var(--dim)]">{d.dateKey.slice(5)}</span>
+                    </div>
+                    {d.trackedSessions > 0 && d.focusScore != null ? (
+                      <div className="tnum flex flex-wrap items-center justify-end gap-1.5">
+                        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 font-black ${focusBadgeClass(d.focusScore)}`}>
+                          專心 {d.focusScore}%
+                        </span>
+                        <span className="whitespace-nowrap rounded-full bg-[var(--surface-alt)] px-2 py-0.5 text-[var(--dim)]">
+                          {d.trackedSessions} 堂
+                        </span>
+                        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 ${d.blurCount > 0 ? "bg-[var(--bad-soft)] font-bold text-[var(--bad)]" : "bg-[var(--surface-alt)] text-[var(--dim)]"}`}>
+                          離開 {d.blurCount} 次{d.blurSeconds > 0 ? ` (${fmtAwayTime(d.blurSeconds)})` : ""}
+                        </span>
+                        <span className={`whitespace-nowrap rounded-full px-2 py-0.5 ${d.idlePauseCount > 0 ? "bg-[var(--bad-soft)] font-bold text-[var(--bad)]" : "bg-[var(--surface-alt)] text-[var(--dim)]"}`}>
+                          暫停 {d.idlePauseCount} 次
+                        </span>
+                        {d.rushWrongCount > 0 && (
+                          <span className="whitespace-nowrap rounded-full bg-[var(--bad-soft)] px-2 py-0.5 font-bold text-[var(--bad)]">
+                            秒猜 {d.rushWrongCount} 題
+                          </span>
+                        )}
+                      </div>
+                    ) : d.questions > 0 ? (
+                      <span className="text-[var(--dim)]">舊版刷題（未追蹤）</span>
+                    ) : (
+                      <span className="text-[var(--dim)]">休息</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </section>
+
           {/* True progress & focus indicators */}
           <section aria-label="真實進步與專心度指標" className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
@@ -2559,27 +2655,6 @@ function OutcomesView(props: { onBack: () => void }) {
                   : "新課堂起開始統計"}
               </p>
             </div>
-          </section>
-
-          <section aria-label="專心度與防分心" className="mt-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Eye size={16} className="text-[var(--accent)]" />
-                <h2 className="text-sm font-black">專心度與防分心追蹤</h2>
-              </div>
-              {o.focusStats.avgFocusScore != null ? (
-                <span className="tnum rounded-full bg-[var(--good-soft)] px-3 py-0.5 text-xs font-black text-[var(--good)]">
-                  平均專心度 {o.focusStats.avgFocusScore}%
-                </span>
-              ) : (
-                <span className="text-xs text-[var(--dim)]">新練習或模擬考開始記錄</span>
-              )}
-            </div>
-            <p className="tnum mt-1.5 text-xs text-[var(--dim)]">
-              {o.focusStats.trackedSessions > 0
-                ? `已追蹤 ${o.focusStats.trackedSessions} 堂・離開畫面 ${o.focusStats.totalBlurCount} 次（共 ${o.focusStats.totalBlurMinutes} 分鐘，已自動扣掉不計入學習時間）・閒置暫停 ${o.focusStats.totalIdlePauses} 次。`
-                : "之後每次練習或模擬考，只要切換分頁超過 5 秒或發呆超過 90 秒會自動暫停計時，避免掛網灌水。"}
-            </p>
           </section>
 
           {/* Per-subject effectiveness + trend */}
